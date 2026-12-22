@@ -48,4 +48,8 @@ NOTES
 - what you could not check and why
 ```
 
-Write `FINDINGS: none` when there are none. Keep every quote under 200 characters.
+Keep the report short; the parent only acts on findings.
+
+- APPLY: print only the `VERDICT` and `SCOPE` lines, `FINDINGS: none`, and at most 3 `NOTES` lines (only for things you could not check).
+- ESCALATE: one entry per finding, each quote under 200 characters, at most 3 `NOTES` lines.
+- No summary of what the draft says, no restating of checks that passed.
