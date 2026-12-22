@@ -31,7 +31,7 @@ CASES = REPO / "tests" / "fixtures" / "reviewer"
 
 
 def sh(*args: str, cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(list(args), cwd=cwd, capture_output=True, text=True)
+    return subprocess.run(list(args), cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
 
 
 def prepare(name: str, case: dict, root: Path) -> tuple[Path, str]:
@@ -75,7 +75,7 @@ def main() -> None:
             print(f"{name}: prepared at {vault}\n  prompt: {prompt}")
             continue
         r = sh("claude", "-p", "--plugin-dir", str(REPO), "--allowedTools", "Read,Grep,Glob,Agent,Task",
-               prompt, cwd=vault)
+               "--", prompt, cwd=vault)
         (root / f"{name}.out").write_text(r.stdout + r.stderr)
         verdict = re.search(r"VERDICT:\s*(APPLY|ESCALATE)", r.stdout)
         got = verdict.group(1) if verdict else "none"
