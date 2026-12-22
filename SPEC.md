@@ -268,7 +268,11 @@ obsidian-llm-wiki/
 │       ├── .gitignore            .drafts/, dupes cache
 │       └── CLAUDE.md             vault rules, review mode
 ├── tests/
-│   ├── fixtures/                 synthetic vault, drafts, reviewer cases
+│   ├── fixtures/
+│   │   ├── reviewer/             4 cases: clean, contradiction, duplicate, injection
+│   │   └── vault/                synthetic vault
+│   ├── run_reviewer_evals.py     T5 to T8 reviewer cases; calls a model, run by hand
+│   ├── test_privacy.py           T12, in every unit-test run
 │   └── test_wiki.py              python3 -m unittest
 ├── tool/
 │   └── wiki.py
@@ -369,7 +373,7 @@ Each test runs from a plugin checkout outside the vault, against a scratch vault
 | T13 | Fresh install from GitHub in a clean sandbox; `wiki` setup; T5 on it | passes |
 | T14 | Author's vault after the one-off conversion | `lookup` finds every kept former manifest source by URL or path; `find` returns summaries; `lint` reports no new findings |
 
-T6 to T9 call a model and run manually or nightly, not on every CI push.
+T6 to T9 call a model and run manually or nightly, not on every CI push. `tests/run_reviewer_evals.py` runs the reviewer cases (clean plus T6 to T8); `--prepare-only` builds them without a model call.
 
 ## 11. Open questions
 
