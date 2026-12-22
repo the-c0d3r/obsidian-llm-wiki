@@ -293,7 +293,7 @@ def cmd_lint(vault: Path, args: argparse.Namespace) -> None:
             sys.exit(f"ERR: no drafts at {root.relative_to(vault)}")
         drafted = sorted(root.rglob("*.md"))
         known = link_index(vault, [vault / p.relative_to(root) for p in drafted])
-        targets = [(p.relative_to(root), p) for p in drafted]
+        targets = [(p.relative_to(root), p) for p in drafted if p.relative_to(root).parts[:1] == ("wiki",)]
     else:
         known = link_index(vault, [])
         targets = [(p.relative_to(vault), p) for p in pages(vault)]

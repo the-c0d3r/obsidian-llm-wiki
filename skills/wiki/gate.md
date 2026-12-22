@@ -14,7 +14,7 @@ If the dry run refuses (uncommitted user edits, a raw file that would change, li
 
 ## 3. Review
 
-Spawn the `wiki-reviewer` agent with: the op id, `.drafts/<op-id>/changes.diff`, the source paths (none for a saved note) and the related pages you read. Wait for its verdict.
+Spawn the `wiki-reviewer` agent with: the op id, `.drafts/<op-id>/changes.diff`, the source paths as they exist now (a source captured in this op is at `.drafts/<op-id>/pages/raw/...`; none for a saved note) and the related pages you read. Wait for its verdict.
 
 ## 4. Decide
 

@@ -221,6 +221,13 @@ class TestLint(VaultTest):
             "1 finding(s) in 2 page(s)",
         ])
 
+    def test_drafted_raw_sources_not_linted(self) -> None:
+        self.page(".drafts/op1/pages/raw/articles/capture.md", "Captured text\nwrapped mid sentence.\n", "")
+        self.page(".drafts/op1/pages/wiki/sources/capture.md", "From [[Interleaving]].\n")
+        r = self.wiki("lint", "--drafts", "op1")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("0 finding(s) in 1 page(s)", r.stdout)
+
     def test_unknown_drafts_op(self) -> None:
         r = self.wiki("lint", "--drafts", "nope")
         self.assertNotEqual(r.returncode, 0)
