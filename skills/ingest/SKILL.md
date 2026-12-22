@@ -1,0 +1,37 @@
+---
+name: ingest
+description: Add a source to the LLM wiki from a URL or a file in raw/. Captures web pages in full, writes a source page plus new or updated concept pages, and sends them through review. Use for "ingest <url>", "ingest raw/articles/x.md", "add this article to the wiki".
+argument-hint: "<url or raw/ path>"
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" *)
+---
+
+# Ingest
+
+`W` means `"${CLAUDE_PLUGIN_ROOT}/tool/wiki.py"`; run it from the vault root. Read `${CLAUDE_PLUGIN_ROOT}/skills/wiki/gate.md` first; its drafting rules apply.
+
+## 1. Already ingested?
+
+- URL: `W lookup --url <url>`. `ingested:...` means stop and tell the user which page has it, unless they asked to re-ingest.
+- File in `raw/`: `W lookup --source <path>`. `:unchanged` means stop; `:changed` means update the existing source page instead of creating one.
+
+## 2. Capture (URLs only)
+
+Pick an op id. Run `W capture <url> --op <op-id>`. It saves the full page into the op's drafts and prints the path and word count. If it prints `FAILED`, stop and tell the user why; suggest saving the page with Obsidian Web Clipper into `raw/` and ingesting that file. Never fetch the page another way.
+
+## 3. Read
+
+- The source, in full.
+- `W peek` for current context.
+- `W find <words>` for 2 to 4 of the source's main ideas, to see which pages exist.
+- Up to 5 existing related pages, in full.
+
+## 4. Draft
+
+- One source page, `wiki/sources/<slug>.md`: frontmatter `title`, `summary`, `url` (web sources), `source: <raw path>`, `created: <today>`, `tags`. Body: what the source argues, its key claims (each traceable to the source), and links to the concept pages.
+- New concept or entity pages only for ideas that will be linked from more than this one source or that the user cares about; otherwise keep the idea on the source page.
+- Updates to existing pages: `W draft <op-id> <path>`, then Edit the copy to add what this source contributes, with a link to the source page.
+- Write only what the source supports. Mark your own synthesis as such.
+
+## 5. Gate
+
+Follow `gate.md` steps 1 to 5 with message `ingest: <source title>`. Pass the raw file and the related pages you read to the reviewer.

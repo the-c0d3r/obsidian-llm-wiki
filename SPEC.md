@@ -10,7 +10,7 @@ A Claude Code plugin that maintains an LLM wiki (Karpathy pattern: immutable sou
 
 1. **Review before write.** No LLM-written page reaches the wiki unchecked. A reviewer agent reads every proposed change and escalates conflicts to the human.
 2. **Low token use.** Claude never reads or re-emits large bookkeeping files; mechanical checks run in code, not in a model.
-3. **Simple.** About 20 files: six skills, one agent, one CLI with eight subcommands. Plain files, git for history and undo. Requires Python 3 (stdlib only), git and Node (for Defuddle); Ollama is optional.
+3. **Simple.** About 20 files: six skills, one agent, one CLI with nine subcommands. Plain files, git for history and undo. Requires Python 3 (stdlib only), git and Node (for Defuddle); Ollama is optional.
 4. **Shareable and updatable.** Installable from GitHub through the Claude Code marketplace; updates arrive with `claude plugin update`.
 
 ### Non-goals
@@ -54,7 +54,7 @@ flowchart TB
   subgraph plugin["plugin (public repo)"]
     skills["skills/<br/>wiki, ingest, save, query, lint, autoresearch"]
     agent["agents/<br/>wiki-reviewer"]
-    cli["tool/wiki.py<br/>init, peek, find, lookup, capture,<br/>promote, lint, dupes"]
+    cli["tool/wiki.py<br/>init, peek, find, lookup, capture,<br/>draft, promote, lint, dupes"]
     hooks["hooks/<br/>SessionStart"]
     seed["templates/vault/"]
   end
@@ -187,7 +187,8 @@ Known limit: it cannot see a contradiction or duplicate in a page it did not rea
 | `peek [--n N]` | `hot.md`, the last N commit subjects (default 5), page count, unfinished `.drafts/` ops |
 | `find <words> [--limit N]` | pages whose title, aliases, tags or summary contain every word; title hits first |
 | `lookup --url U` or `--source P` | find the source page whose frontmatter records URL `U` or raw path `P`; report its `source_hash` and whether the raw file still matches |
-| `promote <op-id> -m MSG [--delete PATH]... [--dry-run]` | Refuses, before writing anything, on: lint findings in the drafts; a draft outside `wiki/` or `raw/`; a changed existing `raw/` file; a target with uncommitted edits by the user; a page still linking to a deleted one. `--dry-run`: unified diff of every change plus the message. Without it: write files (temp then rename), delete, commit only those paths, delete drafts. Rerun-safe |
+| `draft <op-id> <wiki path>...` | copy existing pages into the op's drafts, so updates are small Edits to the copy instead of a retyped page; the diff then shows only real changes |
+| `promote <op-id> -m MSG [--delete PATH]... [--dry-run]` | Refuses, before writing anything, on: lint findings in the drafts; a draft outside `wiki/` or `raw/`; a changed existing `raw/` file; a target with uncommitted edits by the user; a page still linking to a deleted one. `--dry-run`: unified diff of every change plus the message. Without it: write files (temp then rename), delete, commit only those paths, delete drafts. Fills `source_hash` in drafted `wiki/sources/` pages from the raw file their `source:` names. Rerun-safe |
 | `lint [--drafts op-id]` | dead links, orphans, missing frontmatter or `summary:`, hard wraps (a line ending mid-sentence followed by a lowercase continuation); on the vault or on one op's drafts; read-only |
 | `dupes [--threshold 0.80] [--model nomic-embed-text] [--ollama URL] [--top 30]` | embed every page except `type: meta` (title, summary, body; first 8,000 characters) with a local Ollama, in batches of 32; cache embeddings by content hash in `.vault-meta/dupes-cache.json` (gitignored); print `similarity \| page \| page`, highest first. Refuses non-local hosts with no override and never goes through a proxy. Read-only for pages |
 
@@ -250,7 +251,8 @@ obsidian-llm-wiki/
 │   ├── save/
 │   │   └── SKILL.md
 │   └── wiki/
-│       └── SKILL.md              setup, routing, review mode
+│       ├── SKILL.md              setup, status, review mode, routing
+│       └── gate.md               review gate steps and drafting rules, shared by all skills
 ├── templates/
 │   └── vault/                    seed for new vaults
 │       ├── .vault-meta/

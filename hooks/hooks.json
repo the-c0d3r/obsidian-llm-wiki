@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -f .vault-meta/vault.json ] && \"${CLAUDE_PLUGIN_ROOT}/tool/wiki.py\" peek || true"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+---
+name: save
+description: Save something from this conversation into the LLM wiki as a note, through review. Use only when the user asks to keep specific content, such as "save this", "save that answer", "file this to the wiki".
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" *)
+---
+
+# Save
+
+`W` means `"${CLAUDE_PLUGIN_ROOT}/tool/wiki.py"`; run it from the vault root. Read `${CLAUDE_PLUGIN_ROOT}/skills/wiki/gate.md` first; its drafting rules apply.
+
+1. Save only what the user selected. If that is unclear, ask in one question.
+2. `W find <words>` for the topic. If a page already covers it, propose adding to that page (`W draft`, then Edit) instead of a new one.
+3. Draft the note: answers and analyses usually go to `wiki/questions/`, ideas to `wiki/concepts/`. Frontmatter `title`, `summary`, `created`, `tags`. Link to the pages it relies on.
+4. Gate with message `save: <title>`. There is no source; tell the reviewer the content comes from the conversation.
