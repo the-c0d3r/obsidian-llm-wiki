@@ -130,6 +130,19 @@ class TestFind(VaultTest):
         out = self.wiki("find", "learning", "--limit", "1").stdout
         self.assertIn("(2 more; add words to narrow the search)", out)
 
+    def test_partial_match_fallback(self) -> None:
+        out = self.wiki("find", "interleaving", "quantum").stdout.splitlines()
+        self.assertEqual(out[0], "(no page matches every word; pages matching the most words first)")
+        self.assertTrue(out[1].startswith("wiki/concepts/Interleaving.md"))
+
+    def test_quoted_phrase_is_split_into_words(self) -> None:
+        self.assertEqual(self.wiki("find", "spaced intervals").stdout, self.wiki("find", "spaced", "intervals").stdout)
+
+    def test_full_matches_hide_partial_ones(self) -> None:
+        out = self.wiki("find", "spaced", "intervals").stdout
+        self.assertNotIn("no page matches", out)
+        self.assertNotIn("Interleaving", out)
+
     def test_special_files_excluded(self) -> None:
         self.assertEqual(self.wiki("find", "hot", "cache").stdout.strip(), "(no matches)")
 
@@ -457,6 +470,11 @@ if "fail" in url:
     sys.exit("fetch error: 403")
 if "short" in url:
     print("Subscribe to read.")
+elif "chart" in url:
+    labels = '<title>Reward by model</title><text x="1">Opus 0.77</text><text x="2">Haiku 0.43</text>' if "bare" not in url else ''
+    geometry = '<path d="' + 'M 1 2 L 3 4 ' * 400 + '"/>'
+    print("# Article\\n\\n" + "Full article text. " * 60 + '\\n\\n<svg viewBox="0 0 9 9" aria-label="Bar chart of reward">'
+          + labels + geometry + '</svg>\\n\\nAfter the chart.')
 else:
     print("# Article\\n\\n" + "Full article text. " * 60)
 """
@@ -502,6 +520,19 @@ class TestCapture(VaultTest):
         self.assertIn("FAILED https://a.example/fail: fetch error: 403", r.stdout)
         self.assertIn("FAILED https://a.example/short: only 18 characters", r.stdout)
         self.assertIn(f"raw/articles/ok-{self.today}.md", r.stdout)
+
+    def test_svg_replaced_by_its_text(self) -> None:
+        r = self.capture("https://a.example/chart", "--op", "op1")
+        text = (self.vault / f".drafts/op1/pages/raw/articles/chart-{self.today}.md").read_text()
+        self.assertIn("[figure: Bar chart of reward; Reward by model; Opus 0.77; Haiku 0.43]", text)
+        self.assertNotIn("<svg", text)
+        self.assertNotIn("M 1 2", text)
+        self.assertIn("After the chart.", text)
+
+    def test_svg_without_text_is_marked(self) -> None:
+        self.capture("https://a.example/bare-chart", "--op", "op1")
+        text = (self.vault / f".drafts/op1/pages/raw/articles/bare-chart-{self.today}.md").read_text()
+        self.assertIn("[figure: Bar chart of reward]", text)
 
     def test_dir_must_be_under_raw(self) -> None:
         r = self.capture("https://a.example/x", "--op", "op1", "--dir", "wiki/concepts")

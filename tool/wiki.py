@@ -26,6 +26,7 @@ import argparse
 import datetime
 import difflib
 import hashlib
+import html
 import json
 import math
 import operator
@@ -156,9 +157,10 @@ def cmd_peek(vault: Path, args: argparse.Namespace) -> None:
 # ── find ─────────────────────────────────────────────────────────────────────
 
 def cmd_find(vault: Path, args: argparse.Namespace) -> None:
-    """Print `path | title | summary` for pages matching every word; title hits first."""
-    words = [w.lower() for w in args.words]
-    hits = []
+    """Print `path | title | summary` for pages matching every word, title hits first.
+    When no page has every word, fall back to pages with the most words matched."""
+    words = [w.lower() for arg in args.words for w in arg.split()]     # "agent memory" is two words
+    hits, partial = [], []
     for page in pages(vault):
         try:
             fm = frontmatter(page.read_text(encoding="utf-8"))
@@ -171,15 +173,22 @@ def cmd_find(vault: Path, args: argparse.Namespace) -> None:
             extra += value if isinstance(value, list) else [value] if value else []
         summary = fm.get("summary", "") if isinstance(fm.get("summary"), str) else ""
         haystack = " ".join([page.stem, title, summary, *extra]).lower()
-        if all(w in haystack for w in words):
-            in_title = all(w in f"{page.stem} {title}".lower() for w in words)
-            hits.append((not in_title, str(page.relative_to(vault)), title, summary))
+        matched = sum(w in haystack for w in words)
+        in_title = sum(w in f"{page.stem} {title}".lower() for w in words)
+        row = (-matched, -in_title, str(page.relative_to(vault)), title, summary)
+        if matched == len(words):
+            hits.append(row)
+        elif matched:
+            partial.append(row)
 
+    if not hits and partial:
+        print("(no page matches every word; pages matching the most words first)")
+        hits = partial
     if not hits:
         print("(no matches)")
         return
     hits.sort()
-    for _, path, title, summary in hits[:args.limit]:
+    for _, _, path, title, summary in hits[:args.limit]:
         print(f"{path} | {title} | {summary}")
     if len(hits) > args.limit:
         print(f"({len(hits) - args.limit} more; add words to narrow the search)")
@@ -371,6 +380,28 @@ DEFUDDLE = "npx -y defuddle@0.19.13"
 MIN_CAPTURE_CHARS = 200
 
 
+_SVG_RE = re.compile(r"<svg\b.*?</svg>", re.DOTALL | re.IGNORECASE)
+
+
+def figure_text(svg: str) -> str:
+    """One line for an inline SVG: its aria-label, title, desc and text labels, without the geometry."""
+    parts = re.findall(r'\baria-label="([^"]*)"', svg, re.IGNORECASE)
+    for tag in ("title", "desc", "text"):
+        parts += re.findall(rf"<{tag}\b[^>]*>(.*?)</{tag}>", svg, re.DOTALL | re.IGNORECASE)
+    seen, words = set(), []
+    for part in parts:
+        clean = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", part)).split())
+        if clean and clean not in seen:
+            seen.add(clean)
+            words.append(clean)
+    return f"[figure: {'; '.join(words)}]" if words else "[figure: no text labels; values not captured]"
+
+
+def strip_svgs(markdown: str) -> str:
+    """Replace inline SVG charts with their text; path coordinates cost tokens and carry nothing readable."""
+    return _SVG_RE.sub(lambda m: figure_text(m.group(0)), markdown)
+
+
 def url_slug(url: str) -> str:
     """Last meaningful URL path segment (or the host), lowercased to [a-z0-9-], at most 60 chars."""
     parsed = urllib.parse.urlparse(url)
@@ -405,7 +436,7 @@ def cmd_capture(vault: Path, args: argparse.Namespace) -> None:
             print(f"FAILED {url}: {e}")
             failed += 1
             continue
-        content = r.stdout.strip()
+        content = strip_svgs(r.stdout).strip()
         if r.returncode != 0 or len(content) < MIN_CAPTURE_CHARS:
             reason = r.stderr.strip().splitlines()[-1] if r.returncode != 0 and r.stderr.strip() \
                 else f"only {len(content)} characters (paywall or script-only page?)"
