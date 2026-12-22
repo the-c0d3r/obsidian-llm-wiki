@@ -16,7 +16,8 @@ Usage:
   wiki.py dupes [--threshold 0.88] [--ollama http://127.0.0.1:11434]
   wiki.py capture URL [URL...] --op OP_ID [--dir raw/research/topic]
   wiki.py draft OP_ID wiki/concepts/X.md   copy a page into the drafts, then Edit the copy
-  wiki.py promote OP_ID -m "ingest: Title" [--delete wiki/x.md] [--dry-run]
+  wiki.py check OP_ID -m "ingest: Title" [--delete wiki/x.md]   dry run: lint drafts, write changes.diff
+  wiki.py promote OP_ID -m "ingest: Title" [--delete wiki/x.md] write, delete, commit
 """
 
 from __future__ import annotations
@@ -245,10 +246,17 @@ def link_index(vault: Path, extra: list[Path]) -> set[str]:
     return names
 
 
+def portable(name: str) -> bool:
+    """Safe on every OS and sync tool: printable ASCII without : % \\ or control characters."""
+    return name.isascii() and name.isprintable() and not any(c in name for c in ':%\\"<>|?*')
+
+
 def lint_page(rel: Path, text: str, known: set[str]) -> list[str]:
     findings = []
     fm = frontmatter(text)
     is_page = not (rel.parent.name == "wiki" and rel.name in SPECIAL_PAGES)
+    if not portable(rel.name):
+        findings.append(f"{rel}:1: filename: not portable; use ASCII without : % \\ \" < > | ? *")
     if is_page and not fm:
         findings.append(f"{rel}:1: frontmatter: missing")
     elif is_page and not fm.get("summary"):
@@ -309,6 +317,33 @@ def cmd_lint(vault: Path, args: argparse.Namespace) -> None:
     print(f"{len(findings)} finding(s) in {len(targets)} page(s)")
     if findings:
         sys.exit(1)
+
+
+# ── guard (PreToolUse hook) ──────────────────────────────────────────────────
+
+def cmd_guard(_args: argparse.Namespace) -> None:
+    """Exit 2 (block) when a Write/Edit targets wiki/ or raw/ of a vault; drafts and the rest pass."""
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        return
+    tool_input = event.get("tool_input") or {}
+    target = tool_input.get("file_path") or tool_input.get("notebook_path")
+    if not target:
+        return
+    path = Path(target)
+    if not path.is_absolute():
+        path = Path(event.get("cwd") or os.getcwd()) / path
+    path = path.resolve()
+    for root in path.parents:
+        if (root / MARKER).is_file():
+            if path.relative_to(root).parts[:1] in (("wiki",), ("raw",)):
+                sys.stderr.write(
+                    f"Blocked: {path.relative_to(root)} is in an obsidian-llm-wiki vault. Changes to wiki/ "
+                    f"and raw/ go through the review gate: write the change under .drafts/<op-id>/pages/ "
+                    f"(or `wiki.py draft` an existing page and edit the copy), then promote it.\n")
+                sys.exit(2)
+            return
 
 
 # ── init ─────────────────────────────────────────────────────────────────────
@@ -672,6 +707,8 @@ def main(argv: list[str] | None = None) -> None:
     sp = sub.add_parser("init", help="create a new vault from the template")
     sp.add_argument("dir", help="new or empty directory")
 
+    sub.add_parser("guard", help="PreToolUse hook: block direct edits to a vault's wiki/ and raw/")
+
     sp = sub.add_parser("peek", parents=[common],
                         help="hot cache, recent operations, page count, unfinished ops")
     sp.add_argument("--n", type=int, default=5, help="recent operations to list (default 5)")
@@ -703,9 +740,14 @@ def main(argv: list[str] | None = None) -> None:
     sp.add_argument("-m", "--message", required=True, help="commit message (the log entry)")
     sp.add_argument("--delete", action="append", default=[], metavar="PATH",
                     help="wiki page to delete (repeatable)")
-    sp.add_argument("--dry-run", action="store_true",
-                    help="check everything, write the diff to .drafts/OP_ID/changes.diff, change nothing else")
-    sp.set_defaults(func=cmd_promote)
+    sp.set_defaults(func=cmd_promote, dry_run=False)
+
+    sp = sub.add_parser("check", parents=[common],
+                        help="everything promote checks; writes .drafts/OP_ID/changes.diff, changes nothing else")
+    sp.add_argument("op_id", help="folder name under .drafts/")
+    sp.add_argument("-m", "--message", required=True, help="commit message promote will use")
+    sp.add_argument("--delete", action="append", default=[], metavar="PATH", help="wiki page to delete (repeatable)")
+    sp.set_defaults(func=cmd_promote, dry_run=True)
 
     sp = sub.add_parser("dupes", parents=[common], help="likely duplicate pages, via a local Ollama")
     sp.add_argument("--model", default="nomic-embed-text", help="embedding model (default nomic-embed-text)")
@@ -723,6 +765,8 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
     if args.command == "init":
         cmd_init(args)
+    elif args.command == "guard":
+        cmd_guard(args)
     else:
         args.func(resolve_vault(args.vault), args)
 

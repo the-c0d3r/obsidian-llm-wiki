@@ -2,7 +2,7 @@
 name: ingest
 description: Add a source to the LLM wiki from a URL or a file in raw/. Captures web pages in full, writes a source page plus new or updated concept pages, and sends them through review. Use for "ingest <url>", "ingest raw/articles/x.md", "add this article to the wiki".
 argument-hint: "<url or raw/ path>"
-allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" *)
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" peek), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" peek *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" find *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" lookup *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" capture *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" draft *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" check *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" lint), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" lint *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" dupes), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" dupes *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" init *)
 ---
 
 # Ingest

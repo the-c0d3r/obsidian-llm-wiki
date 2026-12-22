@@ -42,7 +42,9 @@ Start Claude Code in an empty folder and ask it to set up a wiki, or run `/obsid
 | `lint the wiki`, `find duplicates` | `lint` | Broken links, orphans, missing summaries; duplicate pairs via Ollama; fixes and merges after review |
 | `wiki status` | `wiki` | Active threads, recent operations, unfinished ones |
 
-Every change is drafted in `.drafts/`, checked by `wiki.py lint`, read by the reviewer agent, then written and committed by `wiki.py promote`, one commit per operation. With `review: on-escalation` (the default, in the vault's `CLAUDE.md`) you are asked only when the reviewer finds a contradiction, a duplicate, removed content, an unsupported claim or a prompt injection, and for every deletion. Set `review: always` to approve each change yourself.
+Every change is drafted in `.drafts/`, checked by `wiki.py lint`, read by the reviewer agent, then written and committed by `wiki.py promote`, one commit per operation. You are asked when the reviewer finds a contradiction, a duplicate, removed content, an unsupported claim or a prompt injection, and for every deletion. To approve every change yourself, use Claude Code's default permission mode: the skills pre-approve every `wiki.py` command except `promote`, so Claude Code asks before each write. In bypass or auto mode, clean changes are committed straight away.
+
+The plugin's hooks keep this true outside the skills too: in a vault, Claude's Write and Edit tools are blocked from changing `wiki/` and `raw/` directly, so every change goes through the gate. Your own edits in Obsidian are not affected. The plugin never reads or writes your `CLAUDE.md`.
 
 ## Vault layout
 
@@ -50,7 +52,7 @@ Every change is drafted in `.drafts/`, checked by `wiki.py lint`, read by the re
 vault/
 ├── .drafts/                 proposed changes awaiting review (gitignored)
 ├── .vault-meta/
-│   └── vault.json
+│   └── vault.json           marks the folder as a vault
 ├── raw/                     sources, immutable once captured
 ├── wiki/
 │   ├── concepts/
@@ -59,7 +61,7 @@ vault/
 │   ├── sources/             one page per source
 │   ├── hot.md               active threads, curated
 │   └── index.base           the index, an Obsidian Base
-└── CLAUDE.md                vault rules and review mode
+└── .gitignore               .drafts/, dupes cache
 ```
 
 ## Development

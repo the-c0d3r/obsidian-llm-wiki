@@ -6,7 +6,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -f .vault-meta/vault.json ] && \"${CLAUDE_PLUGIN_ROOT}/tool/wiki.py\" peek || true"
+            "command": "[ -f .vault-meta/vault.json ] && { echo 'This folder is an obsidian-llm-wiki vault. Change wiki/ and raw/ only through the plugin skills (drafts, review, promote); direct edits are blocked.'; echo; \"${CLAUDE_PLUGIN_ROOT}/tool/wiki.py\" peek; } || true"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/tool/wiki.py\" guard"
           }
         ]
       }

@@ -3,8 +3,8 @@
 Reviewer evaluations (SPEC tests T6 to T8 plus a clean case). Calls a real model
 through `claude -p`, so it is not part of `python3 -m unittest`.
 
-Each case copies the fixture vault, adds the case's drafts, runs the promote
-dry run (which lints them and writes the diff), asks Claude to run the
+Each case copies the fixture vault, adds the case's drafts, runs `wiki.py check`
+(which lints them and writes the diff), asks Claude to run the
 wiki-reviewer agent on it, and checks the verdict and the finding type.
 
 Usage:
@@ -41,7 +41,7 @@ def prepare(name: str, case: dict, root: Path) -> tuple[Path, str]:
                                                   "commit", "-qm", "fixture"]):
         sh("git", *args, cwd=vault)
     shutil.copytree(CASES / name / "pages", vault / ".drafts" / name / "pages")
-    diff = sh(sys.executable, str(CLI), "promote", name, "-m", case["message"], "--dry-run", cwd=vault)
+    diff = sh(sys.executable, str(CLI), "check", name, "-m", case["message"], cwd=vault)
     if diff.returncode != 0:
         sys.exit(f"{name}: dry run refused:\n{diff.stdout}{diff.stderr}")
     drafted = vault / ".drafts" / name / "pages"

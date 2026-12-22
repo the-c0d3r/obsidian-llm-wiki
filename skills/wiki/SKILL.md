@@ -1,7 +1,7 @@
 ---
 name: wiki
-description: Set up an LLM wiki vault, show its status (recent operations, unfinished ones), switch review mode, or update the active threads in hot.md. Use for "set up a wiki", "wiki status", "review everything", "update hot cache".
-allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" *)
+description: Set up an LLM wiki vault, show its status (recent operations, unfinished ones), or update the active threads in hot.md. Use for "set up a wiki", "wiki status", "update hot cache".
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" peek), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" peek *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" find *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" lookup *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" capture *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" draft *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" check *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" lint), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" lint *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" dupes), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" dupes *), Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" init *)
 ---
 
 # Wiki
@@ -16,9 +16,9 @@ If the current directory has no `.vault-meta/vault.json`, ask where the new vaul
 
 Run `W peek`. Report the active threads, the last operations, the page count and any unfinished operations. For an unfinished operation, offer to resume it (start the gate at step 1) or discard it (delete `.drafts/<op-id>/`).
 
-## Review mode
+## Approving changes
 
-The vault's `CLAUDE.md` has one line `review: on-escalation` or `review: always`. Change it only when the user asks; edit that line directly (it is not a wiki page).
+The user is asked when the reviewer escalates and for every deletion. To approve every change, they run Claude Code in its default permission mode: `promote` is the one `wiki.py` command the skills do not pre-approve, so Claude Code asks before each write.
 
 ## Active threads
 

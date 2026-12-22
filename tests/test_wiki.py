@@ -228,6 +228,10 @@ class TestLint(VaultTest):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("0 finding(s) in 1 page(s)", r.stdout)
 
+    def test_non_portable_filename(self) -> None:
+        self.page("wiki/concepts/Caf\u00e9: Notes.md", "See [[Interleaving]].\n")
+        self.assertIn("wiki/concepts/Caf\u00e9: Notes.md:1: filename: not portable", "\n".join(self.findings()))
+
     def test_unknown_drafts_op(self) -> None:
         r = self.wiki("lint", "--drafts", "nope")
         self.assertNotEqual(r.returncode, 0)
@@ -251,6 +255,9 @@ class TestPromote(VaultTest):
     def promote(self, *extra: str, op: str = "op1", msg: str = "ingest: Retrieval practice"):
         return self.wiki("promote", op, "-m", msg, *extra)
 
+    def check(self, *extra: str, op: str = "op1", msg: str = "ingest: Retrieval practice"):
+        return self.wiki("check", op, "-m", msg, *extra)
+
     def head(self) -> tuple[str, list[str]]:
         show = subprocess.run(["git", "-C", str(self.vault), "show", "--name-only", "--format=%s", "HEAD"],
                               capture_output=True, text=True).stdout.split("\n")
@@ -259,9 +266,10 @@ class TestPromote(VaultTest):
     def test_dry_run_writes_only_the_diff_file(self) -> None:
         self.draft(self.NEW, self.NEW_TEXT)
         before = snapshot(self.vault)
-        r = self.promote("--dry-run")
+        r = self.check()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(r.stdout.strip(), "1 to write, 0 unchanged, 0 to delete; diff in .drafts/op1/changes.diff")
+        self.assertEqual(r.stdout.strip(),
+                         "1 to write, 0 unchanged, 0 to delete; diff in .drafts/op1/changes.diff")
         diff = (self.vault / ".drafts/op1/changes.diff").read_text()
         self.assertIn(f"+++ b/{self.NEW}", diff)
         self.assertIn("+Testing yourself beats rereading.", diff)
@@ -272,7 +280,7 @@ class TestPromote(VaultTest):
 
     def test_dry_run_reports_lint_findings_without_diff(self) -> None:
         self.draft(self.NEW, self.NEW_TEXT + "Broken [[Nowhere]].\n")
-        r = self.promote("--dry-run")
+        r = self.check()
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("dead link: [[Nowhere]]", r.stdout)
         self.assertFalse((self.vault / ".drafts/op1/changes.diff").exists())
@@ -377,7 +385,7 @@ class TestPromote(VaultTest):
         copy.write_text(copy.read_text() + "\nEdited.\n")
         self.wiki("draft", "op1", rel)                       # a second call keeps the edit
         self.assertIn("Edited.", copy.read_text())
-        r = self.promote("--dry-run")
+        r = self.check()
         self.assertIn("1 to write, 0 unchanged", r.stdout)
         self.assertIn("+Edited.", (self.vault / ".drafts/op1/changes.diff").read_text())
 
@@ -395,12 +403,13 @@ class TestPromote(VaultTest):
         r = self.promote(msg="  ")
         self.assertNotEqual(r.returncode, 0)
 
-    def test_non_ascii_filename(self) -> None:
+    def test_non_portable_filename_refused(self) -> None:
         rel = "wiki/concepts/Café — Notes.md"
-        self.draft(rel, PAGE_HEAD.format(title="Café") + "See [[Spaced Repetition]].\n")
+        self.draft(rel, PAGE_HEAD.format(title="Café — Notes") + "See [[Spaced Repetition]].\n")
         r = self.promote()
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(self.head()[1], ['"wiki/concepts/Caf\\303\\251 \\342\\200\\224 Notes.md"'])
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("filename: not portable", r.stdout)
+        self.assertFalse((self.vault / rel).exists())
 
 
 FAKE_DEFUDDLE = """import sys
@@ -499,7 +508,7 @@ class TestInit(unittest.TestCase):
         r = run("init", str(vault), env=self.ENV)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("committed", r.stdout)
-        for rel in [".vault-meta/vault.json", "CLAUDE.md", "wiki/hot.md", "wiki/index.base", "wiki/sources/.gitkeep"]:
+        for rel in [".vault-meta/vault.json", "wiki/hot.md", "wiki/index.base", "wiki/sources/.gitkeep"]:
             self.assertTrue((vault / rel).is_file(), rel)
         self.assertEqual(run("lint", "--vault", str(vault)).returncode, 0)
         self.assertIn("init: obsidian-llm-wiki vault", run("peek", "--vault", str(vault)).stdout)
@@ -613,6 +622,52 @@ class TestDupes(VaultTest):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("is not local", r.stderr)
         self.assertEqual(FakeOllama.embed_inputs, [])
+
+
+class TestGuard(VaultTest):
+
+    def guard(self, file_path: str, cwd: Path | None = None, tool: str = "Edit") -> subprocess.CompletedProcess:
+        event = {"tool_name": tool, "tool_input": {"file_path": file_path}, "cwd": str(cwd or self.vault)}
+        return subprocess.run([sys.executable, str(CLI), "guard"], input=json.dumps(event),
+                              capture_output=True, text=True)
+
+    def test_blocks_wiki_and_raw(self) -> None:
+        for rel in ["wiki/concepts/Interleaving.md", "raw/articles/new.md", "wiki/hot.md"]:
+            r = self.guard(str(self.vault / rel))
+            self.assertEqual(r.returncode, 2, rel)
+            self.assertIn("review gate", r.stderr)
+
+    def test_relative_path_resolved_against_cwd(self) -> None:
+        self.assertEqual(self.guard("wiki/concepts/Interleaving.md").returncode, 2)
+
+    def test_allows_drafts_meta_and_other_files(self) -> None:
+        for rel in [".drafts/op1/pages/wiki/concepts/X.md", ".vault-meta/vault.json", "notes.md"]:
+            self.assertEqual(self.guard(str(self.vault / rel)).returncode, 0, rel)
+
+    def test_allows_files_outside_any_vault(self) -> None:
+        other = self.tmp / "project" / "wiki" / "page.md"
+        self.assertEqual(self.guard(str(other), cwd=self.tmp).returncode, 0)
+
+    def test_notebook_path_and_bad_input(self) -> None:
+        event = {"tool_name": "NotebookEdit", "tool_input": {"notebook_path": str(self.vault / "wiki/x.ipynb")}}
+        r = subprocess.run([sys.executable, str(CLI), "guard"], input=json.dumps(event), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        r = subprocess.run([sys.executable, str(CLI), "guard"], input="not json", capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0)
+
+    def test_hooks_json_commands(self) -> None:
+        hooks = json.loads((REPO / "hooks" / "hooks.json").read_text())["hooks"]
+        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(REPO)}
+        start = hooks["SessionStart"][0]["hooks"][0]["command"]
+        r = subprocess.run(["bash", "-c", start], cwd=self.vault, capture_output=True, text=True, env=env)
+        self.assertIn("obsidian-llm-wiki vault", r.stdout)
+        self.assertIn("Recent operations", r.stdout)
+        r = subprocess.run(["bash", "-c", start], cwd=self.tmp, capture_output=True, text=True, env=env)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        guard = hooks["PreToolUse"][0]["hooks"][0]["command"]
+        event = json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(self.vault / "wiki/a.md")}})
+        r = subprocess.run(["bash", "-c", guard], input=event, capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 2)
 
 
 class TestLookup(VaultTest):
