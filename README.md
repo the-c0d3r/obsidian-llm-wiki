@@ -20,7 +20,7 @@ Status: in development, not yet released. Design: [SPEC.md](SPEC.md).
 /plugin install obsidian-llm-wiki --marketplace the-c0d3r/obsidian-llm-wiki
 ```
 
-On Claude Code versions without that form:
+On Claude Code older than v2.1.275:
 
 ```
 claude plugin marketplace add the-c0d3r/obsidian-llm-wiki
@@ -35,8 +35,8 @@ Start Claude Code in an empty folder and ask it to set up a wiki, or run `/obsid
 
 | Say | Skill | What happens |
 | --- | --- | --- |
-| `ingest https://example.com/article` | `ingest` | The page is captured in full into `raw/`; a source page and concept pages are drafted and reviewed |
-| `save this` | `save` | The selected part of the conversation becomes a note, after review |
+| `ingest https://example.com/article` | `ingest` | The page is captured in full into `raw/`, with charts and inline images reduced to their text labels; a source page and concept pages are drafted and reviewed |
+| `save this`, `correct page X` | `save` | The selected part of the conversation becomes a note or an update; a correction is applied to every page that states the claim. After review |
 | `what does my wiki say about X?` | `query` | An answer from your pages, with links; read-only |
 | `research X` | `autoresearch` | Up to 3 rounds of web search; every page used is captured; a cited research page is filed after review |
 | `lint the wiki`, `find duplicates` | `lint` | Broken links, orphans, missing summaries; duplicate pairs via Ollama; fixes and merges after review |
@@ -70,6 +70,7 @@ vault/
 ```
 claude --plugin-dir /path/to/obsidian-llm-wiki     # load this checkout instead of an installed copy
 python3 -m unittest                                # unit and privacy tests
+python3 tests/run_reviewer_evals.py                # reviewer cases against a real model (uses API credit)
 claude plugin validate .
 ```
 
