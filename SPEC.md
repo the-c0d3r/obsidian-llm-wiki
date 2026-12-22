@@ -189,7 +189,7 @@ Known limit: it cannot see a contradiction or duplicate in a page it did not rea
 | `lookup --url U` or `--source P` | find the source page whose frontmatter records URL `U` or raw path `P`; report its `source_hash` and whether the raw file still matches |
 | `promote <op-id> -m MSG [--delete PATH]... [--dry-run]` | Refuses, before writing anything, on: lint findings in the drafts; a draft outside `wiki/` or `raw/`; a changed existing `raw/` file; a target with uncommitted edits by the user; a page still linking to a deleted one. `--dry-run`: unified diff of every change plus the message. Without it: write files (temp then rename), delete, commit only those paths, delete drafts. Rerun-safe |
 | `lint [--drafts op-id]` | dead links, orphans, missing frontmatter or `summary:`, hard wraps (a line ending mid-sentence followed by a lowercase continuation); on the vault or on one op's drafts; read-only |
-| `dupes` | embed pages with a local Ollama model, report likely duplicate pairs; cache embeddings in `.vault-meta/` (gitignored); read-only for pages |
+| `dupes [--threshold 0.80] [--model nomic-embed-text] [--ollama URL] [--top 30]` | embed every page except `type: meta` (title, summary, body; first 8,000 characters) with a local Ollama, in batches of 32; cache embeddings by content hash in `.vault-meta/dupes-cache.json` (gitignored); print `similarity \| page \| page`, highest first. Refuses non-local hosts with no override and never goes through a proxy. Read-only for pages |
 
 All writes use temp-file-then-rename. Git staging names each path.
 

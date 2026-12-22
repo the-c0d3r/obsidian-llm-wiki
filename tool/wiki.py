@@ -13,6 +13,7 @@ Usage:
   wiki.py lookup --url https://example.com/article
   wiki.py lookup --source raw/articles/foo.md
   wiki.py lint [--drafts OP_ID]            dead links, orphans, frontmatter, hard wraps; exit 1 on findings
+  wiki.py dupes [--threshold 0.8] [--ollama http://127.0.0.1:11434]
   wiki.py capture URL [URL...] --op OP_ID [--dir raw/research/topic]
   wiki.py promote OP_ID -m "ingest: Title" [--delete wiki/x.md] [--dry-run]
 """
@@ -23,12 +24,16 @@ import argparse
 import datetime
 import difflib
 import hashlib
+import json
+import math
+import operator
 import os
 import re
 import shutil
 import subprocess
 import sys
 import urllib.parse
+import urllib.request
 from pathlib import Path
 
 MARKER = Path(".vault-meta") / "vault.json"
@@ -488,6 +493,89 @@ def cmd_promote(vault: Path, args: argparse.Namespace) -> None:
           f"{len(to_delete)} deleted, {commit}")
 
 
+# ── dupes ────────────────────────────────────────────────────────────────────
+
+DUPES_CACHE = Path(".vault-meta") / "dupes-cache.json"
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "host.docker.internal"}
+EMBED_BATCH = 32
+EMBED_CHARS = 8000
+
+
+def ollama(url: str, path: str, payload: dict | None = None, timeout: float = 120) -> dict:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(f"{url.rstrip('/')}{path}", data=data,
+                                 headers={"Content-Type": "application/json"})
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # never via a proxy
+    with direct.open(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def unit(vector: list[float]) -> list[float]:
+    norm = math.sqrt(sum(v * v for v in vector)) or 1.0
+    return [v / norm for v in vector]
+
+
+def cmd_dupes(vault: Path, args: argparse.Namespace) -> None:
+    """Print `similarity | page | page` for page pairs at or above the threshold, highest first."""
+    host = urllib.parse.urlparse(args.ollama).hostname
+    if host not in LOCAL_HOSTS:
+        sys.exit(f"ERR: {args.ollama} is not local; page text is only sent to a local Ollama")
+    try:
+        models = [m.get("name", "") for m in ollama(args.ollama, "/api/tags", timeout=5).get("models", [])]
+    except (OSError, ValueError) as e:
+        sys.exit(f"ERR: Ollama not reachable at {args.ollama} ({e}); start it or pass --ollama")
+    if not any(m == args.model or m.startswith(f"{args.model}:") for m in models):
+        sys.exit(f"ERR: model {args.model} not pulled; run: ollama pull {args.model}")
+
+    cache_path = vault / DUPES_CACHE
+    try:
+        cache = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cache = {}
+    stored = cache.get("embeddings", {}) if cache.get("model") == args.model else {}
+
+    entries: dict[str, tuple[str, str]] = {}          # rel -> (hash, text to embed)
+    for page in pages(vault):
+        text = page.read_text(encoding="utf-8", errors="replace")
+        fm = frontmatter(text)
+        if fm.get("type") == "meta":
+            continue
+        content = f"{fm.get('title') or page.stem}\n{fm.get('summary') or ''}\n{body(text)}"[:EMBED_CHARS]
+        entries[str(page.relative_to(vault))] = (hashlib.sha256(content.encode()).hexdigest(), content)
+
+    embeddings = {rel: stored[rel]["embedding"] for rel, (h, _) in entries.items()
+                  if rel in stored and stored[rel].get("hash") == h}
+    missing = [rel for rel in entries if rel not in embeddings]
+    for i in range(0, len(missing), EMBED_BATCH):
+        batch = missing[i:i + EMBED_BATCH]
+        try:
+            result = ollama(args.ollama, "/api/embed",
+                            {"model": args.model, "input": [entries[r][1] for r in batch]})
+        except (OSError, ValueError) as e:
+            sys.exit(f"ERR: embedding failed at page {i + 1} of {len(missing)}: {e}")
+        for rel, vector in zip(batch, result["embeddings"]):
+            embeddings[rel] = vector
+
+    write_atomic(cache_path, json.dumps({"model": args.model, "embeddings": {
+        rel: {"hash": entries[rel][0], "embedding": embeddings[rel]} for rel in entries}}).encode("utf-8"))
+
+    rels = sorted(embeddings)
+    vectors = [unit(embeddings[r]) for r in rels]
+    pairs = []
+    for i in range(len(rels)):
+        a = vectors[i]
+        for j in range(i + 1, len(rels)):
+            similarity = sum(map(operator.mul, a, vectors[j]))
+            if similarity >= args.threshold:
+                pairs.append((similarity, rels[i], rels[j]))
+    pairs.sort(reverse=True)
+    for similarity, a, b in pairs[:args.top]:
+        print(f"{similarity:.3f} | {a} | {b}")
+    shown = min(len(pairs), args.top)
+    print(f"{len(pairs)} pair(s) at or above {args.threshold} among {len(rels)} pages "
+          f"({len(missing)} embedded, {len(rels) - len(missing)} cached){'; showing top ' + str(shown) if len(pairs) > shown else ''}")
+
+
 # ── lookup ───────────────────────────────────────────────────────────────────
 
 def source_pages(vault: Path):
@@ -568,6 +656,13 @@ def main(argv: list[str] | None = None) -> None:
                     help="wiki page to delete (repeatable)")
     sp.add_argument("--dry-run", action="store_true", help="print the diff and write nothing")
     sp.set_defaults(func=cmd_promote)
+
+    sp = sub.add_parser("dupes", parents=[common], help="likely duplicate pages, via a local Ollama")
+    sp.add_argument("--model", default="nomic-embed-text", help="embedding model (default nomic-embed-text)")
+    sp.add_argument("--threshold", type=float, default=0.80, help="minimum cosine similarity (default 0.80)")
+    sp.add_argument("--top", type=int, default=30, help="pairs to print (default 30)")
+    sp.add_argument("--ollama", default="http://127.0.0.1:11434", help="local Ollama URL")
+    sp.set_defaults(func=cmd_dupes)
 
     sp = sub.add_parser("lookup", parents=[common], help="has this source been ingested?")
     g = sp.add_mutually_exclusive_group(required=True)

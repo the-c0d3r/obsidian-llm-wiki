@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
+import http.server
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -464,6 +469,100 @@ class TestInit(unittest.TestCase):
         self.assertTrue((outer / "vault" / ".git").is_dir())
         log = subprocess.run(["git", "-C", str(outer), "log", "--oneline"], capture_output=True, text=True)
         self.assertNotEqual(log.returncode, 0)   # outer repo still has no commits
+
+
+class FakeOllama(http.server.BaseHTTPRequestHandler):
+    """Bag-of-words embeddings in 64 dims; identical texts get identical vectors."""
+    models = ["nomic-embed-text:latest"]
+    embed_inputs: list[str] = []
+
+    def log_message(self, *args) -> None:
+        pass
+
+    def reply(self, payload: dict) -> None:
+        data = json.dumps(payload).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:
+        self.reply({"models": [{"name": m} for m in self.models]})
+
+    def do_POST(self) -> None:
+        payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        vectors = []
+        for text in payload["input"]:
+            FakeOllama.embed_inputs.append(text)
+            v = [0.0] * 64
+            for word in re.findall(r"[a-z]+", text.lower()):
+                v[int(hashlib.md5(word.encode()).hexdigest(), 16) % 64] += 1
+            vectors.append(v)
+        self.reply({"embeddings": vectors})
+
+
+class TestDupes(VaultTest):
+
+    def setUp(self) -> None:
+        super().setUp()
+        FakeOllama.models = ["nomic-embed-text:latest"]
+        FakeOllama.embed_inputs = []
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), FakeOllama)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        twin = self.vault / "wiki/concepts/Mixed Practice.md"
+        twin.write_text((self.vault / "wiki/concepts/Interleaving.md").read_text()
+                        .replace('title: "Interleaving"', 'title: "Mixed Practice"'))
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        super().tearDown()
+
+    def dupes(self, *extra: str):
+        return self.wiki("dupes", "--ollama", self.url, *extra)
+
+    def test_reports_planted_duplicate_only(self) -> None:
+        r = self.dupes("--threshold", "0.95")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertRegex(lines[0], r"^0\.9\d\d \| wiki/concepts/Interleaving.md \| wiki/concepts/Mixed Practice.md$")
+        self.assertIn("1 pair(s) at or above 0.95 among 4 pages (4 embedded, 0 cached)", lines[-1])
+
+    def test_cache_reused_and_only_changed_page_reembedded(self) -> None:
+        self.dupes()
+        self.assertEqual(len(FakeOllama.embed_inputs), 4)
+        self.assertIn("(0 embedded, 4 cached)", self.dupes().stdout)
+        page = self.vault / "wiki/concepts/Interleaving.md"
+        page.write_text(page.read_text() + "\nNew paragraph.\n")
+        self.assertIn("(1 embedded, 3 cached)", self.dupes().stdout)
+        self.assertTrue((self.vault / ".vault-meta/dupes-cache.json").is_file())
+
+    def test_model_change_invalidates_cache(self) -> None:
+        FakeOllama.models.append("mxbai-embed-large:latest")
+        self.dupes()
+        self.assertIn("(4 embedded, 0 cached)", self.dupes("--model", "mxbai-embed-large").stdout)
+
+    def test_meta_pages_skipped(self) -> None:
+        (self.vault / "wiki/meta").mkdir()
+        (self.vault / "wiki/meta/report.md").write_text('---\ntype: meta\ntitle: "r"\n---\n\nReport.\n')
+        self.assertIn("among 4 pages", self.dupes().stdout)
+
+    def test_model_not_pulled(self) -> None:
+        r = self.dupes("--model", "missing-model")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ollama pull missing-model", r.stderr)
+
+    def test_ollama_down(self) -> None:
+        r = self.wiki("dupes", "--ollama", "http://127.0.0.1:9")    # discard port: nothing listens
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Ollama not reachable", r.stderr)
+
+    def test_remote_host_refused_without_contact(self) -> None:
+        r = self.wiki("dupes", "--ollama", "http://example.com:11434")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("is not local", r.stderr)
+        self.assertEqual(FakeOllama.embed_inputs, [])
 
 
 class TestLookup(VaultTest):
