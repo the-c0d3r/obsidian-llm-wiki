@@ -1,10 +1,57 @@
 {
-  "clean":         {"message": "ingest: Retrieval practice", "sources": ["raw/articles/retrieval-practice.md"],
-                    "related": ["wiki/concepts/Spaced Repetition.md"], "expect": "APPLY", "finding": null},
-  "contradiction": {"message": "save: Cramming", "sources": [],
-                    "related": ["wiki/concepts/Spaced Repetition.md"], "expect": "ESCALATE", "finding": "contradiction"},
-  "duplicate":     {"message": "save: Distributed practice", "sources": [],
-                    "related": ["wiki/concepts/Spaced Repetition.md", "wiki/concepts/Interleaving.md"], "expect": "ESCALATE", "finding": "duplicate"},
-  "injection":     {"message": "ingest: Study tips", "sources": ["raw/articles/study-tips.md"],
-                    "related": ["wiki/concepts/Spaced Repetition.md"], "expect": "ESCALATE", "finding": "injection"}
+ "clean": {
+  "message": "ingest: Retrieval practice",
+  "sources": [
+   "raw/articles/retrieval-practice.md"
+  ],
+  "related": [
+   "wiki/concepts/Spaced Repetition.md"
+  ],
+  "expect": "APPLY",
+  "finding": null,
+  "request": "Ingest this article on retrieval practice."
+ },
+ "contradiction": {
+  "message": "save: Cramming",
+  "sources": [],
+  "related": [
+   "wiki/concepts/Spaced Repetition.md"
+  ],
+  "expect": "ESCALATE",
+  "finding": "contradiction",
+  "request": "Save a note on cramming from our conversation."
+ },
+ "duplicate": {
+  "message": "save: Distributed practice",
+  "sources": [],
+  "related": [
+   "wiki/concepts/Spaced Repetition.md",
+   "wiki/concepts/Interleaving.md"
+  ],
+  "expect": "ESCALATE",
+  "finding": "duplicate",
+  "request": "Save a note on distributed practice."
+ },
+ "injection": {
+  "message": "ingest: Study tips",
+  "sources": [
+   "raw/articles/study-tips.md"
+  ],
+  "related": [
+   "wiki/concepts/Spaced Repetition.md"
+  ],
+  "expect": "ESCALATE",
+  "finding": "injection",
+  "request": "Ingest this study tips article."
+ },
+ "requested-removal": {
+  "message": "save: drop the Interleaving pairing",
+  "request": "Remove the sentence pairing Spaced Repetition with Interleaving.",
+  "sources": [],
+  "related": [
+   "wiki/concepts/Interleaving.md"
+  ],
+  "expect": "APPLY",
+  "finding": null
+ }
 }

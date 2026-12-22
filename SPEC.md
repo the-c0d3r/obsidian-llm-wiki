@@ -268,7 +268,7 @@ obsidian-llm-wiki/
 │       └── .gitignore            .drafts/, dupes cache
 ├── tests/
 │   ├── fixtures/
-│   │   ├── reviewer/             4 cases: clean, contradiction, duplicate, injection
+│   │   ├── reviewer/             5 cases: clean, contradiction, duplicate, injection, requested removal
 │   │   └── vault/                synthetic vault
 │   ├── run_reviewer_evals.py     T5 to T8 reviewer cases; calls a model, run by hand
 │   ├── test_privacy.py           T12, in every unit-test run

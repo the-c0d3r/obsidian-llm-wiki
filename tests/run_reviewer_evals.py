@@ -48,6 +48,7 @@ def prepare(name: str, case: dict, root: Path) -> tuple[Path, str]:
     sources = ", ".join(f".drafts/{name}/pages/{s}" if (drafted / s).exists() else s
                         for s in case["sources"]) or "none (content from a conversation)"
     prompt = (f"Spawn the wiki-reviewer agent from the obsidian-llm-wiki plugin for operation '{name}'. "
+              f"User's request: {case['request']} "
               f"Diff: .drafts/{name}/changes.diff. Sources: {sources}. "
               f"Related pages read: {', '.join(case['related'])}. "
               f"Then print the agent's report verbatim and nothing else.")
