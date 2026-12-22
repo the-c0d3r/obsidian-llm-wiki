@@ -291,10 +291,48 @@ class TestPromote(VaultTest):
         r = self.promote()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("promoted op1: 1 written, 0 unchanged, 0 deleted, commit", r.stdout)
-        self.assertEqual((self.vault / self.NEW).read_text(), self.NEW_TEXT)
+        written = (self.vault / self.NEW).read_text()
+        self.assertEqual(re.sub(r"^(creation|modified)_date: .*\n", "", written, flags=re.M), self.NEW_TEXT)
         self.assertEqual(self.head(), ("ingest: Retrieval practice", [self.NEW]))
         self.assertFalse((self.vault / ".drafts" / "op1").exists())
         self.assertTrue((self.vault / "wiki" / "scratch-note.md").exists())
+
+    def test_new_page_gets_creation_and_modified_date(self) -> None:
+        self.draft(self.NEW, self.NEW_TEXT)
+        self.promote()
+        fm = (self.vault / self.NEW).read_text().split("---")[1]
+        self.assertRegex(fm, r"\ncreation_date: \d{4}-\d\d-\d\d \d\d:\d\d\nmodified_date: \d{4}-\d\d-\d\d \d\d:\d\d\n")
+
+    def test_existing_page_keeps_creation_date_and_gets_new_modified_date(self) -> None:
+        rel = "wiki/concepts/Interleaving.md"
+        page = self.vault / rel
+        page.write_text(page.read_text().replace('title: "Interleaving"',
+                        'title: "Interleaving"\ncreation_date: 2020-01-02 03:04\nmodified_date: 2020-01-02 03:04'))
+        git(self.vault, "commit", "-qam", "dates")
+        self.wiki("draft", "op1", rel)
+        copy = self.vault / ".drafts/op1/pages" / rel
+        copy.write_text(copy.read_text() + "\nMore.\n")
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        text = page.read_text()
+        self.assertIn("creation_date: 2020-01-02 03:04", text)
+        self.assertNotIn("modified_date: 2020-01-02 03:04", text)
+        self.assertRegex(text, r"modified_date: \d{4}-\d\d-\d\d \d\d:\d\d")
+
+    def test_unchanged_page_not_restamped(self) -> None:
+        rel = "wiki/concepts/Interleaving.md"
+        self.wiki("draft", "op1", rel)
+        self.draft(self.NEW, self.NEW_TEXT)
+        r = self.promote()
+        self.assertIn("1 written, 1 unchanged", r.stdout)
+        self.assertNotIn("modified_date", (self.vault / rel).read_text())
+
+    def test_raw_files_not_stamped(self) -> None:
+        raw = "raw/articles/new.md"
+        self.draft(raw, "---\nurl: x\n---\n\nText.\n")
+        self.draft(self.NEW, self.NEW_TEXT)
+        self.promote()
+        self.assertEqual((self.vault / raw).read_text(), "---\nurl: x\n---\n\nText.\n")
 
     def test_lint_findings_block(self) -> None:
         self.draft(self.NEW, self.NEW_TEXT + "Broken [[Nowhere]].\n")
@@ -335,7 +373,8 @@ class TestPromote(VaultTest):
 
     def test_rerun_after_crash_before_commit(self) -> None:
         self.draft(self.NEW, self.NEW_TEXT)
-        (self.vault / self.NEW).write_text(self.NEW_TEXT)       # promote wrote it, then died
+        stamped = self.NEW_TEXT.replace("\n---\n", "\ncreation_date: 2026-01-01 09:00\nmodified_date: 2026-01-01 09:00\n---\n", 1)
+        (self.vault / self.NEW).write_text(stamped)             # promote wrote it, then died
         r = self.promote()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("0 written, 1 unchanged", r.stdout)

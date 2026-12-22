@@ -30,7 +30,7 @@ One line: what was promoted and the commit hash `promote` printed. If a step fai
 - Op id: `<type>-<YYYYMMDD>-<slug>`, for example `ingest-20261222-bug-blind`.
 - New page: Write it to `.drafts/<op-id>/pages/<vault path>`.
 - Existing page: run `W draft <op-id> <vault path>`, then Edit the copy. Never retype a whole existing page.
-- Every page has frontmatter with `title` and a one-line `summary`. Source pages also have `url` (when from the web) and `source: <raw path>`; `promote` fills `source_hash`.
+- Every page has frontmatter with `title` and a one-line `summary`. Source pages also have `url` (when from the web) and `source: <raw path>`; `promote` fills `source_hash`, sets `creation_date` on new pages and `modified_date` on every page it changes (`YYYY-MM-DD HH:mm`); never write those dates yourself.
 - One line per paragraph and per list item; never hard-wrap.
 - Filenames: ASCII only, no `: % \ " < > | ? *`; titles may keep any characters.
 - Link with `[[wikilinks]]` to pages that exist or are in the same op.

@@ -46,6 +46,8 @@ Every change is drafted in `.drafts/`, checked by `wiki.py lint`, read by the re
 
 The plugin's hooks keep this true outside the skills too: in a vault, Claude's Write and Edit tools are blocked from changing `wiki/` and `raw/` directly, so every change goes through the gate. Your own edits in Obsidian are not affected. The plugin never reads or writes your `CLAUDE.md`.
 
+Pages carry `creation_date` and `modified_date` (`YYYY-MM-DD HH:mm`); `promote` sets them for changes made through the plugin. For hand edits, Obsidian's Linter plugin (YAML Timestamp rule, same keys and format) keeps them in step.
+
 ## Vault layout
 
 ```

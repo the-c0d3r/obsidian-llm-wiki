@@ -448,7 +448,8 @@ def promote_problems(vault: Path, drafts: dict[Path, bytes], deletes: list[Path]
     for entry in filter(None, status.split("\0")):
         rel = Path(entry[3:])
         target = vault / rel
-        ours = (rel in drafts and target.is_file() and target.read_bytes() == drafts[rel]) or \
+        ours = (rel in drafts and target.is_file()
+                and without_modified(target.read_bytes()) == without_modified(drafts[rel])) or \
                (rel in deletes and not target.exists())
         if not ours:
             problems.append(f"{rel}: has uncommitted changes; commit or discard them first")
@@ -506,6 +507,49 @@ def fill_source_hash(rel: Path, data: bytes, vault: Path, drafts: dict[Path, byt
     return (head + rest).encode("utf-8")
 
 
+DATE_FORMAT = "%Y-%m-%d %H:%M"          # same as Obsidian Linter's "YYYY-MM-DD HH:mm"
+
+
+def now_stamp() -> str:
+    return datetime.datetime.now().strftime(DATE_FORMAT)
+
+
+def is_wiki_page(rel: Path) -> bool:
+    return rel.parts[:1] == ("wiki",) and rel.suffix == ".md"
+
+
+def set_field(data: bytes, key: str, value: str) -> bytes:
+    """Set a scalar frontmatter field, replacing it or appending it to the frontmatter."""
+    text = data.decode("utf-8", errors="replace")
+    m = _FM_RE.match(text)
+    if not m:
+        return data
+    head, rest = text[:m.end(1)], text[m.end(1):]
+    line = f"{key}: {value}"
+    if re.search(rf"^{key}:.*$", head, flags=re.M):
+        head = re.sub(rf"^{key}:.*$", lambda _: line, head, count=1, flags=re.M)
+    else:
+        head = f"{head}\n{line}"
+    return (head + rest).encode("utf-8")
+
+
+def without_modified(data: bytes) -> bytes:
+    return re.sub(rb"^modified_date:.*\n", b"", data, count=1, flags=re.M)
+
+
+def keep_creation_date(rel: Path, data: bytes, vault: Path) -> bytes:
+    """A new wiki page without creation_date gets the current time; an existing page keeps what it has."""
+    if not is_wiki_page(rel) or not _FM_RE.match(data.decode("utf-8", errors="replace")):
+        return data
+    if frontmatter(data.decode("utf-8", errors="replace")).get("creation_date"):
+        return data
+    existing = vault / rel
+    if not existing.is_file():
+        return set_field(data, "creation_date", now_stamp())
+    created = frontmatter(existing.read_text(encoding="utf-8")).get("creation_date")
+    return set_field(data, "creation_date", created) if isinstance(created, str) and created else data
+
+
 def cmd_promote(vault: Path, args: argparse.Namespace) -> None:
     op_dir = vault / DRAFTS_DIR / args.op_id
     if not op_dir.is_dir():
@@ -517,14 +561,19 @@ def cmd_promote(vault: Path, args: argparse.Namespace) -> None:
     if not args.message.strip():
         sys.exit("ERR: -m must not be empty")
     drafts = {rel: fill_source_hash(rel, data, vault, drafts) for rel, data in drafts.items()}
+    drafts = {rel: keep_creation_date(rel, data, vault) for rel, data in drafts.items()}
 
     problems = promote_problems(vault, drafts, deletes)
     if problems:
         print("\n".join(problems))
         sys.exit(f"ERR: not promoted; {len(problems)} problem(s)")
 
-    changed = {rel: data for rel, data in drafts.items()
-               if not ((vault / rel).is_file() and (vault / rel).read_bytes() == data)}
+    # modified_date is ignored when comparing, so a rerun after a crash sees no change;
+    # only pages that really changed get a new stamp.
+    changed = {rel: set_field(data, "modified_date", now_stamp()) if is_wiki_page(rel) else data
+               for rel, data in drafts.items()
+               if not ((vault / rel).is_file()
+                       and without_modified((vault / rel).read_bytes()) == without_modified(data))}
     to_delete = [rel for rel in deletes if (vault / rel).exists()]
 
     if args.dry_run:
