@@ -15,6 +15,7 @@ Usage:
   wiki.py lint [--drafts OP_ID]            dead links, orphans, frontmatter, hard wraps; exit 1 on findings
   wiki.py dupes [--threshold 0.8] [--ollama http://127.0.0.1:11434]
   wiki.py capture URL [URL...] --op OP_ID [--dir raw/research/topic]
+  wiki.py draft OP_ID wiki/concepts/X.md   copy a page into the drafts, then Edit the copy
   wiki.py promote OP_ID -m "ingest: Title" [--delete wiki/x.md] [--dry-run]
 """
 
@@ -437,6 +438,39 @@ def promote_problems(vault: Path, drafts: dict[Path, bytes], deletes: list[Path]
     return problems
 
 
+def cmd_draft(vault: Path, args: argparse.Namespace) -> None:
+    """Copy existing wiki pages into an op's drafts so they can be edited in place."""
+    root = vault / DRAFTS_DIR / args.op_id / "pages"
+    for rel in map(Path, args.paths):
+        if rel.parts[:1] != ("wiki",) or ".." in rel.parts or not (vault / rel).is_file():
+            sys.exit(f"ERR: {rel} is not an existing page under wiki/")
+        target = root / rel
+        if not target.exists():
+            write_atomic(target, (vault / rel).read_bytes())
+        print(target.relative_to(vault))
+
+
+def fill_source_hash(rel: Path, data: bytes, vault: Path, drafts: dict[Path, bytes]) -> bytes:
+    """For a wiki/sources/ draft whose `source:` raw file exists, set `source_hash:` to its sha256."""
+    if rel.parts[:2] != ("wiki", "sources") or rel.suffix != ".md":
+        return data
+    text = data.decode("utf-8", errors="replace")
+    source = frontmatter(text).get("source")
+    if not isinstance(source, str) or not source:
+        return data
+    raw = drafts.get(Path(source)) or ((vault / source).read_bytes() if (vault / source).is_file() else None)
+    if raw is None:
+        return data
+    line = f"source_hash: {hashlib.sha256(raw).hexdigest()}"
+    m = _FM_RE.match(text)
+    head, rest = text[:m.end()], text[m.end():]
+    if re.search(r"^source_hash:.*$", head, flags=re.MULTILINE):
+        head = re.sub(r"^source_hash:.*$", line, head, count=1, flags=re.MULTILINE)
+    else:
+        head = re.sub(r"^(source:.*)$", rf"\1\n{line}", head, count=1, flags=re.MULTILINE)
+    return (head + rest).encode("utf-8")
+
+
 def cmd_promote(vault: Path, args: argparse.Namespace) -> None:
     op_dir = vault / DRAFTS_DIR / args.op_id
     if not op_dir.is_dir():
@@ -447,6 +481,7 @@ def cmd_promote(vault: Path, args: argparse.Namespace) -> None:
     deletes = [Path(d) for d in args.delete]
     if not args.message.strip():
         sys.exit("ERR: -m must not be empty")
+    drafts = {rel: fill_source_hash(rel, data, vault, drafts) for rel, data in drafts.items()}
 
     problems = promote_problems(vault, drafts, deletes)
     if problems:
@@ -648,6 +683,11 @@ def main(argv: list[str] | None = None) -> None:
     sp.add_argument("--op", required=True, help="operation id (folder under .drafts/)")
     sp.add_argument("--dir", default="raw/articles", help="raw/ folder to save into (default raw/articles)")
     sp.set_defaults(func=cmd_capture)
+
+    sp = sub.add_parser("draft", parents=[common], help="copy existing pages into an op's drafts to edit")
+    sp.add_argument("op_id", help="folder name under .drafts/")
+    sp.add_argument("paths", nargs="+", help="vault-relative page paths under wiki/")
+    sp.set_defaults(func=cmd_draft)
 
     sp = sub.add_parser("promote", parents=[common], help="apply an operation's drafts and commit")
     sp.add_argument("op_id", help="folder name under .drafts/")

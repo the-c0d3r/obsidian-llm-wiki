@@ -350,6 +350,23 @@ class TestPromote(VaultTest):
         r = self.promote("--delete", "raw/articles/spaced-repetition-basics.md", msg="x")
         self.assertIn("only wiki pages can be deleted", r.stdout)
 
+    def test_draft_copies_page_once_for_editing(self) -> None:
+        rel = "wiki/concepts/Interleaving.md"
+        r = self.wiki("draft", "op1", rel)
+        self.assertEqual(r.stdout.strip(), f".drafts/op1/pages/{rel}")
+        copy = self.vault / ".drafts/op1/pages" / rel
+        self.assertEqual(copy.read_text(), (self.vault / rel).read_text())
+        copy.write_text(copy.read_text() + "\nEdited.\n")
+        self.wiki("draft", "op1", rel)                       # a second call keeps the edit
+        self.assertIn("Edited.", copy.read_text())
+        r = self.promote("--dry-run")
+        self.assertIn("+Edited.", r.stdout)
+        self.assertIn("1 to write, 0 unchanged", r.stdout)
+
+    def test_draft_refuses_non_pages(self) -> None:
+        for bad in ["raw/articles/spaced-repetition-basics.md", "wiki/concepts/Nope.md", "../x.md"]:
+            self.assertNotEqual(self.wiki("draft", "op1", bad).returncode, 0, bad)
+
     def test_missing_operation(self) -> None:
         r = self.promote()
         self.assertNotEqual(r.returncode, 0)
@@ -424,6 +441,21 @@ class TestCapture(VaultTest):
         r = self.capture("https://a.example/x", "--op", "op1", "--dir", "wiki/concepts")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("--dir must be a folder under raw/", r.stderr)
+
+    def test_promote_fills_source_hash_from_captured_raw(self) -> None:
+        git(self.vault, "config", "user.name", "tester")
+        git(self.vault, "config", "user.email", "tester@example.com")
+        self.capture("https://a.example/x", "--op", "op1")
+        raw_rel = f"raw/articles/x-{self.today}.md"
+        page = self.vault / ".drafts/op1/pages/wiki/sources/x.md"
+        page.parent.mkdir(parents=True)
+        page.write_text(f'---\ntitle: "x"\nsummary: "s"\nsource: {raw_rel}\n---\n\nSee [[Spaced Repetition]].\n')
+        r = self.wiki("promote", "op1", "-m", "ingest: x")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        expected = hashlib.sha256((self.vault / raw_rel).read_bytes()).hexdigest()
+        self.assertIn(f"source: {raw_rel}\nsource_hash: {expected}\n", (self.vault / "wiki/sources/x.md").read_text())
+        self.assertEqual(self.wiki("lookup", "--source", raw_rel).stdout.strip(),
+                         "ingested:unknown:wiki/sources/x.md:unchanged")
 
     def test_captured_draft_promotes(self) -> None:
         git(self.vault, "config", "user.name", "tester")
