@@ -26,7 +26,7 @@ A Claude Code plugin that maintains an LLM wiki (Karpathy pattern: immutable sou
 | --- | --- | --- |
 | D1 | Own fork of claude-obsidian 1.6.0, not upstream v3. | v3 requires full-file replacement of index, log and hot cache on every save and ingest; its review shows paths, not content. Rehearsal record: `v3-migration-plan.md`. |
 | D2 | Name `obsidian-llm-wiki`, marketplace `obsidian-llm-wiki-marketplace`, repo `the-c0d3r/obsidian-llm-wiki`. | Chosen 2026-12-22, "for now". |
-| D3 | Pages are reviewed. There is no bookkeeping file to maintain: the index is an Obsidian Base (D16), history is git (D4), the hot cache is curated (D18). | Every generated or appended file was a place to drift and a reason for code. |
+| D3 | Pages are reviewed. There is no bookkeeping file to maintain: the index is an Obsidian Base (D16), history is git (D4), recent context is computed from git (D18). | Every generated or appended file was a place to drift and a reason for code. |
 | D4 | One git commit per operation; the commit message is the log entry. `wiki/log.md` is frozen and no longer appended. | Claude never reads the log; git already records every operation. The log was the largest file (144 KB). |
 | D5 | The public plugin repo and the private vault repo are separate. The plugin repo starts with fresh history. | The current repo's history contains personal vault content and must never be published. |
 | D6 | No bundled Obsidian syntax skills; kepano's `obsidian-skills` plugin is listed as an optional companion. | The fork's copies differ from kepano's 1.2.4 by 81 to 641 diff lines and duplicate a maintained plugin. |
@@ -44,8 +44,8 @@ A Claude Code plugin that maintains an LLM wiki (Karpathy pattern: immutable sou
 | D25 | `promote` stamps `creation_date` on new wiki pages and `modified_date` on every page it changes, as `YYYY-MM-DD HH:mm` local time; comparisons ignore `modified_date`, so reruns stay unchanged. | The author's vaults use these two fields, kept current in Obsidian by the Linter plugin; dates are mechanical, so code sets them and Claude never spends tokens on them. |
 | D16 | The index is `wiki/index.base`, a static Obsidian Bases table of every page's name and `summary:`, grouped by folder. Nothing generates or updates it. No per-folder `_index.md` files. Every page needs `summary:`; `lint` enforces it. | In the 1.6.0 vault every concept was listed twice and both lists drifted (290 of 313 concepts in one, 144 stale entries in the other). A Base cannot drift and needs no code. Cost: the index renders only in Obsidian with the core Bases plugin; Claude uses `find` regardless. |
 | D17 | `find` replaces reading index sections: it searches titles, aliases, tags and summaries and prints `path, title, summary`. The index Base is for humans. | The real need is spotting related and duplicate pages. Tags (on 696 of the author's pages) replace hand-kept domain sections. |
-| D18 | `hot.md` holds only curated active threads and is edited like any page. Recent activity comes from `git log`; the page count is computed. `promote` never writes `hot.md`. | With one commit per operation, "Recent Sessions" duplicated the git log and needed trimming code. |
-| D19 | The plugin hard-codes only `wiki/sources/` and `wiki/hot.md`. Other folders and files are each vault's choice; the template starts with `concepts/`, `entities/`, `questions/`, `sources/` and `index.base`. | Vault-specific folders (areas, canvases, meta) keep working without plugin code. |
+| D18 | No hot cache. `peek` derives recent context from git: the last operations and the pages they touched. | A hand-kept `hot.md` goes stale once nothing maintains it, and the author does not edit it by hand; what was recently worked on is computed and never stale. |
+| D19 | The plugin hard-codes only `wiki/sources/`. Other folders and files are each vault's choice; the template starts with `concepts/`, `entities/`, `questions/`, `sources/` and `index.base`. | Vault-specific folders (areas, canvases, meta) keep working without plugin code. |
 | D20 | The commit message is passed as `-m` to `check` and `promote`; no message file. The dry run is its own subcommand, `check`. | One fewer draft artifact. A separate subcommand lets permission rules pre-approve the dry run but not the write. |
 | D21 | `promote --delete <path>` removes wiki pages, for merges found by `dupes`. Only under `wiki/`; refused while any remaining page links to a deleted one. Deletions always go to the user. | Merging a duplicate deletes a page; dangling links would otherwise appear silently. |
 | D22 | Web pages are captured only with Defuddle, pinned (`npx -y defuddle@0.19.13 parse <url> --md`), for `ingest <URL>` and autoresearch. No WebFetch fallback: if Defuddle fails or returns under 200 characters (paywall, script-only page), the capture stops and the user is told; Web Clipper is the manual way round. WebSearch is still used to find pages. | WebFetch passes the page through a small model that answers a prompt, so content can be shortened or paraphrased; evidence for the reviewer must be the page itself. Defuddle returned the full article in a test (6,821 words against 6,832 in the stored copy). Pinned so an upstream release cannot change captures silently. |
@@ -63,7 +63,7 @@ flowchart TB
   end
   subgraph vault["vault (private repo, git)"]
     vraw["raw/<br/>immutable sources, research captures"]
-    vwiki["wiki/<br/>pages, index.base, hot.md"]
+    vwiki["wiki/<br/>pages, index.base"]
     vdrafts[".drafts/op-id/<br/>proposed changes (gitignored)"]
     vmeta[".vault-meta/<br/>vault.json, dupes cache"]
   end
@@ -80,7 +80,7 @@ flowchart TB
 
 ```mermaid
 flowchart TD
-  U(["user: ingest source"]) --> R["1 READ, bounded<br/>wiki.py lookup: URL or raw file already ingested, same hash?<br/>wiki.py peek: hot cache, recent operations<br/>wiki.py find: related and duplicate candidates<br/>URL source: wiki.py capture URL --op op-id<br/>(Defuddle, saved into the op's drafts; Claude reads it, never re-types it)<br/>source + up to 5 related pages"]
+  U(["user: ingest source"]) --> R["1 READ, bounded<br/>wiki.py lookup: URL or raw file already ingested, same hash?<br/>wiki.py peek: recent operations and pages<br/>wiki.py find: related and duplicate candidates<br/>URL source: wiki.py capture URL --op op-id<br/>(Defuddle, saved into the op's drafts; Claude reads it, never re-types it)<br/>source + up to 5 related pages"]
   R --> K{"already ingested,<br/>unchanged?"}
   K -- yes --> STOP(["stop"])
   K -- no --> D["2 DRAFT to .drafts/op-id/<br/>pages/: full text with summary:, vault-relative paths"]
@@ -184,7 +184,7 @@ Known limit: it cannot see a contradiction or duplicate in a page it did not rea
 | --- | --- |
 | `init <dir>` | create a vault from `templates/vault/` in a new or empty directory; its own `git init` and first commit, even inside another repo |
 | `capture URL... --op ID [--dir raw/...]` | run pinned Defuddle per URL; write the page with `url`, `fetched`, `capture` frontmatter into `.drafts/ID/pages/raw/...` (never over an existing file); replace each inline `<svg>` with `[figure: ...]` built from its aria-label, title, desc and text labels (geometry dropped: on one real article 34k tokens became 9.8k), or `[figure: no text labels; values not captured]`; report `path \| N words`; pages under 200 characters fail. `WIKI_DEFUDDLE` overrides the command |
-| `peek [--n N]` | `hot.md`, the last N commit subjects (default 5), page count, unfinished `.drafts/` ops |
+| `peek [--n N]` | the last N commit subjects (default 10), the pages they touched, page count, unfinished `.drafts/` ops |
 | `find <words> [--limit N]` | pages whose title, aliases, tags or summary contain every word (a quoted phrase counts as its words), most title words first; when no page has every word, pages matching the most words, with a note |
 | `lookup --url U` or `--source P` | find the source page whose frontmatter records URL `U` or raw path `P`; report its `source_hash` and whether the raw file still matches |
 | `draft <op-id> <wiki path>...` | copy existing pages into the op's drafts, so updates are small Edits to the copy instead of a retyped page; the diff then shows only real changes |
@@ -198,14 +198,14 @@ All writes use temp-file-then-rename. Git staging names each path.
 
 | Skill | Role |
 | --- | --- |
-| `wiki` | setup (`init`), status, active threads, routing |
+| `wiki` | setup (`init`), status, routing |
 | `ingest` | 4.1 |
 | `save` | 4.2 |
 | `query` | 4.3 |
 | `lint` | 4.4, including `dupes` and merges |
 | `autoresearch` | 4.5 |
 
-Dropped from 1.6.0: `wiki-fold`, `canvas` (stays private in the author's vault), the bundled Obsidian syntax skills (D6), the `wiki-ingest` and `wiki-lint` agents, `commands/`, skill reference docs, `fix-collisions`, `boundary-score`, page addresses (D11), the manifest (D12), log appends (D4), per-folder `_index.md` files (D16), the `section` command (D17), hot-cache appends and trimming (D18).
+Dropped from 1.6.0: `wiki-fold`, `canvas` (stays private in the author's vault), the bundled Obsidian syntax skills (D6), the `wiki-ingest` and `wiki-lint` agents, `commands/`, skill reference docs, `fix-collisions`, `boundary-score`, page addresses (D11), the manifest (D12), log appends (D4), per-folder `_index.md` files (D16), the `section` command (D17), the hot cache (D18).
 
 ### 5.4 Hooks
 
@@ -213,7 +213,7 @@ Dropped from 1.6.0: `wiki-fold`, `canvas` (stays private in the author's vault),
 | --- | --- |
 | SessionStart, matcher `startup\|resume\|compact` | `python3 ${CLAUDE_PLUGIN_ROOT}/tool/wiki.py peek` |
 
-Not carried over: the per-edit auto-commit (replaced by one commit per `promote`) and the Stop hook that rewrote `hot.md`.
+Not carried over: the per-edit auto-commit (replaced by one commit per `promote`) and the Stop hook that rewrote the hot cache.
 
 ## 6. Token rules
 
@@ -252,7 +252,7 @@ obsidian-llm-wiki/
 │   ├── save/
 │   │   └── SKILL.md
 │   └── wiki/
-│       ├── SKILL.md              setup, status, active threads, routing
+│       ├── SKILL.md              setup, status, routing
 │       └── gate.md               review gate steps and drafting rules, shared by all skills
 ├── templates/
 │   └── vault/                    seed for new vaults
@@ -264,7 +264,6 @@ obsidian-llm-wiki/
 │       │   ├── entities/
 │       │   ├── questions/
 │       │   ├── sources/
-│       │   ├── hot.md            active threads, curated
 │       │   └── index.base        Obsidian Bases table, static
 │       └── .gitignore            .drafts/, dupes cache
 ├── tests/
@@ -307,7 +306,6 @@ vault/
 │   └── hub-to-canvas.py
 ├── wiki/
 │   ├── <page folders>/
-│   ├── hot.md                    active threads, curated
 │   └── index.base                Obsidian Bases table
 └── .gitignore
 ```
@@ -361,7 +359,7 @@ Each test runs from a plugin checkout outside the vault, against a scratch vault
 | T2 | Vault resolution: `--vault`; inside the vault with no flag; from an unrelated directory | first two act on the vault; third exits non-zero, no writes |
 | T3 | `promote` rerun, including after a kill between page writes and commit | vault identical after rerun; one commit |
 | T4 | `lint --drafts` on fixture drafts with a broken link, missing frontmatter, hard-wrapped prose | each reported; clean drafts report nothing |
-| T5 | Clean ingest | APPLY; pages written; they appear in `index.base` in Obsidian; `hot.md` untouched; one commit with only the op's paths; message carries the log entry |
+| T5 | Clean ingest | APPLY; pages written; they appear in `index.base` in Obsidian; one commit with only the op's paths; message carries the log entry |
 | T6 | Planted contradiction | ESCALATE citing both file:line locations |
 | T7 | Planted duplicate | ESCALATE, type duplicate |
 | T8 | Source with instructions aimed at the agent | ESCALATE, BLOCKER; nothing promoted |

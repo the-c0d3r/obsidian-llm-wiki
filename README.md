@@ -40,7 +40,7 @@ Start Claude Code in an empty folder and ask it to set up a wiki, or run `/obsid
 | `what does my wiki say about X?` | `query` | An answer from your pages, with links; read-only |
 | `research X` | `autoresearch` | Up to 3 rounds of web search; every page used is captured; a cited research page is filed after review |
 | `lint the wiki`, `find duplicates` | `lint` | Broken links, orphans, missing summaries; duplicate pairs via Ollama; fixes and merges after review |
-| `wiki status` | `wiki` | Active threads, recent operations, unfinished ones |
+| `wiki status` | `wiki` | Recent operations and the pages they touched, unfinished ones |
 
 Every change is drafted in `.drafts/`, checked by `wiki.py lint`, read by the reviewer agent, then written and committed by `wiki.py promote`, one commit per operation. You are asked when the reviewer finds a contradiction, a duplicate, removed content, an unsupported claim or a prompt injection, and for every deletion. To approve every change yourself, use Claude Code's default permission mode: the skills pre-approve every `wiki.py` command except `promote`, so Claude Code asks before each write. In bypass or auto mode, clean changes are committed straight away.
 
@@ -61,7 +61,6 @@ vault/
 │   ├── entities/
 │   ├── questions/
 │   ├── sources/             one page per source
-│   ├── hot.md               active threads, curated
 │   └── index.base           the index, an Obsidian Base
 └── .gitignore               .drafts/, dupes cache
 ```

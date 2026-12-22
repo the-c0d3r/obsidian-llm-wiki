@@ -8,7 +8,7 @@ The vault is --vault, else the current directory; either must contain
 
 Usage:
   wiki.py init DIR                         new vault from the template, under git
-  wiki.py peek [--n N]                     hot cache, last N operations, page count, unfinished ops
+  wiki.py peek [--n N]                     last N operations, pages they touched, page count, unfinished ops
   wiki.py find spaced repetition           pages whose title, aliases, tags or summary match all words
   wiki.py lookup --url https://example.com/article
   wiki.py lookup --source raw/articles/foo.md
@@ -41,7 +41,6 @@ from pathlib import Path
 
 MARKER = Path(".vault-meta") / "vault.json"
 DRAFTS_DIR = ".drafts"
-SPECIAL_PAGES = {"hot.md"}   # files directly in wiki/ that are not pages
 
 _FM_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*(?:\n|\Z)", re.DOTALL)
 
@@ -91,12 +90,8 @@ def body(text: str) -> str:
 
 
 def pages(vault: Path):
-    """Every wiki page, excluding the special files directly in wiki/."""
-    wiki = vault / "wiki"
-    for page in sorted(wiki.rglob("*.md")):
-        if page.parent == wiki and page.name in SPECIAL_PAGES:
-            continue
-        yield page
+    """Every Markdown page under wiki/."""
+    yield from sorted((vault / "wiki").rglob("*.md"))
 
 
 def sha256_file(path: Path) -> str:
@@ -132,6 +127,20 @@ def recent_operations(vault: Path, n: int) -> list[str]:
     return r.stdout.splitlines() if r.returncode == 0 else []
 
 
+def recent_pages(vault: Path, n: int) -> list[str]:
+    """Existing wiki pages touched by the last n commits, most recent first, without wiki/ and .md."""
+    r = subprocess.run(["git", "-C", str(vault), "log", f"-n{n}", "--name-only", "--format=", "--", "wiki"],
+                       capture_output=True, text=True)
+    seen: list[str] = []
+    for line in r.stdout.splitlines() if r.returncode == 0 else []:
+        path = vault / line
+        if line.endswith(".md") and path.is_file():
+            short = str(Path(line).relative_to("wiki").with_suffix(""))
+            if short not in seen:
+                seen.append(short)
+    return seen
+
+
 def unfinished_ops(vault: Path) -> list[str]:
     drafts = vault / DRAFTS_DIR
     if not drafts.is_dir():
@@ -140,13 +149,13 @@ def unfinished_ops(vault: Path) -> list[str]:
 
 
 def cmd_peek(vault: Path, args: argparse.Namespace) -> None:
-    hot = vault / "wiki" / "hot.md"
-    text = hot.read_text(encoding="utf-8") if hot.is_file() else ""
-    print(body(text).strip() or "(hot cache is empty)")
-
     ops = recent_operations(vault, args.n)
-    print("\n## Recent operations\n")
+    print("## Recent operations\n")
     print("\n".join(f"- {line}" for line in ops) if ops else "(no git history)")
+
+    touched = recent_pages(vault, args.n)
+    if touched:
+        print(f"\n## Recently worked on\n\n{', '.join(touched[:15])}")
 
     print(f"\nPages: {sum(1 for _ in pages(vault))}")
     unfinished = unfinished_ops(vault)
@@ -263,12 +272,11 @@ def portable(name: str) -> bool:
 def lint_page(rel: Path, text: str, known: set[str]) -> list[str]:
     findings = []
     fm = frontmatter(text)
-    is_page = not (rel.parent.name == "wiki" and rel.name in SPECIAL_PAGES)
     if not portable(rel.name):
         findings.append(f"{rel}:1: filename: not portable; use ASCII without : % \\ \" < > | ? *")
-    if is_page and not fm:
+    if not fm:
         findings.append(f"{rel}:1: frontmatter: missing")
-    elif is_page and not fm.get("summary"):
+    elif not fm.get("summary"):
         findings.append(f"{rel}:1: frontmatter: no summary")
 
     previous = ""
@@ -290,7 +298,7 @@ def lint_page(rel: Path, text: str, known: set[str]) -> list[str]:
 
 
 def orphans(vault: Path) -> list[str]:
-    """Pages no other page links to; hot.md does not count as a linker."""
+    """Pages no other page links to."""
     all_pages = list(pages(vault))
     links = {p: {t.casefold() for t in link_targets(p.read_text(encoding="utf-8", errors="replace"))}
              for p in all_pages}
@@ -494,8 +502,7 @@ def promote_problems(vault: Path, drafts: dict[Path, bytes], deletes: list[Path]
 
     # No remaining page may link to a deleted one.
     if deleted_keys:
-        hot = vault / "wiki" / "hot.md"
-        for page in [*pages(vault), *([hot] if hot.is_file() else [])]:
+        for page in pages(vault):
             rel = page.relative_to(vault)
             if rel in deletes or rel in drafts:
                 continue
@@ -792,8 +799,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("guard", help="PreToolUse hook: block direct edits to a vault's wiki/ and raw/")
 
     sp = sub.add_parser("peek", parents=[common],
-                        help="hot cache, recent operations, page count, unfinished ops")
-    sp.add_argument("--n", type=int, default=5, help="recent operations to list (default 5)")
+                        help="recent operations and pages, page count, unfinished ops")
+    sp.add_argument("--n", type=int, default=10, help="recent operations to list (default 10)")
     sp.set_defaults(func=cmd_peek)
 
     sp = sub.add_parser("find", parents=[common], help="search page titles, aliases, tags, summaries")

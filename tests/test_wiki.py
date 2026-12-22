@@ -79,10 +79,18 @@ class TestVaultResolution(VaultTest):
 
 class TestPeek(VaultTest):
 
-    def test_hot_cache_without_frontmatter(self) -> None:
-        out = self.wiki("peek").stdout
-        self.assertIn("Active Threads", out)
-        self.assertNotIn("type: meta", out)
+    def test_recently_worked_on_newest_first(self) -> None:
+        self.assertIn("## Recently worked on", self.wiki("peek").stdout)
+        page = self.vault / "wiki/concepts/Interleaving.md"
+        page.write_text(page.read_text() + "\nMore.\n")
+        git(self.vault, "commit", "-qam", "save: Interleaving")
+        recent = self.wiki("peek").stdout.split("## Recently worked on")[1].strip().splitlines()[0]
+        self.assertTrue(recent.startswith("concepts/Interleaving, "), recent)
+
+    def test_deleted_pages_not_listed(self) -> None:
+        git(self.vault, "rm", "-q", "wiki/concepts/Interleaving.md")
+        git(self.vault, "commit", "-qm", "merge: Interleaving")
+        self.assertNotIn("concepts/Interleaving", self.wiki("peek").stdout)
 
     def test_recent_operations_newest_first(self) -> None:
         out = self.wiki("peek", "--n", "2").stdout
@@ -143,8 +151,6 @@ class TestFind(VaultTest):
         self.assertNotIn("no page matches", out)
         self.assertNotIn("Interleaving", out)
 
-    def test_special_files_excluded(self) -> None:
-        self.assertEqual(self.wiki("find", "hot", "cache").stdout.strip(), "(no matches)")
 
 
 PAGE_HEAD = '---\ntitle: "{title}"\nsummary: "test page"\n---\n\n'
@@ -217,10 +223,8 @@ class TestLint(VaultTest):
         self.page("wiki/concepts/A.md", "| page |\n| - |\n| [[Interleaving\\|mixing]] |\n")
         self.assertNotIn("dead link", "\n".join(self.findings()))
 
-    def test_orphan_ignores_hot_cache_and_self_links(self) -> None:
+    def test_orphan_ignores_self_links(self) -> None:
         self.page("wiki/concepts/Lonely.md", "I link to [[Lonely]] and [[Interleaving]].\n")
-        hot = self.vault / "wiki" / "hot.md"
-        hot.write_text(hot.read_text() + "\n- [[Lonely]]\n")
         self.assertIn("wiki/concepts/Lonely.md:1: orphan: no page links here", self.findings())
 
     def test_drafts_resolve_against_vault_and_each_other(self) -> None:
@@ -406,22 +410,18 @@ class TestPromote(VaultTest):
         r = self.promote("--delete", "wiki/concepts/Interleaving.md", msg="merge: Interleaving")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("wiki/concepts/Spaced Repetition.md: still links to deleted page [[Interleaving]]", r.stdout)
-        self.assertIn("wiki/hot.md: still links to deleted page [[Interleaving]]", r.stdout)
         self.assertTrue((self.vault / "wiki/concepts/Interleaving.md").exists())
 
     def test_merge_deletes_page_and_relinks(self) -> None:
         sr = self.vault / "wiki/concepts/Spaced Repetition.md"
         self.draft("wiki/concepts/Spaced Repetition.md",
                    sr.read_text().replace("Pairs well with [[Interleaving]].", "Mix topics in a session too."))
-        hot = self.vault / "wiki/hot.md"
-        self.draft("wiki/hot.md", hot.read_text().replace(", [[Interleaving]]", ""))
         r = self.promote("--delete", "wiki/concepts/Interleaving.md", msg="merge: Interleaving into Spaced Repetition")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("2 written, 0 unchanged, 1 deleted", r.stdout)
+        self.assertIn("1 written, 0 unchanged, 1 deleted", r.stdout)
         self.assertFalse((self.vault / "wiki/concepts/Interleaving.md").exists())
         msg, files = self.head()
-        self.assertEqual(sorted(files), sorted(["wiki/concepts/Interleaving.md",
-                                                "wiki/concepts/Spaced Repetition.md", "wiki/hot.md"]))
+        self.assertEqual(sorted(files), ["wiki/concepts/Interleaving.md", "wiki/concepts/Spaced Repetition.md"])
 
     def test_delete_only_wiki_pages(self) -> None:
         (self.vault / ".drafts" / "op1").mkdir(parents=True)
@@ -578,7 +578,7 @@ class TestInit(unittest.TestCase):
         r = run("init", str(vault), env=self.ENV)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("committed", r.stdout)
-        for rel in [".vault-meta/vault.json", "wiki/hot.md", "wiki/index.base", "wiki/sources/.gitkeep"]:
+        for rel in [".vault-meta/vault.json", "wiki/index.base", "wiki/sources/.gitkeep"]:
             self.assertTrue((vault / rel).is_file(), rel)
         self.assertEqual(run("lint", "--vault", str(vault)).returncode, 0)
         self.assertIn("init: obsidian-llm-wiki vault", run("peek", "--vault", str(vault)).stdout)
@@ -702,7 +702,7 @@ class TestGuard(VaultTest):
                               capture_output=True, text=True)
 
     def test_blocks_wiki_and_raw(self) -> None:
-        for rel in ["wiki/concepts/Interleaving.md", "raw/articles/new.md", "wiki/hot.md"]:
+        for rel in ["wiki/concepts/Interleaving.md", "raw/articles/new.md", "wiki/index.base"]:
             r = self.guard(str(self.vault / rel))
             self.assertEqual(r.returncode, 2, rel)
             self.assertIn("review gate", r.stderr)
