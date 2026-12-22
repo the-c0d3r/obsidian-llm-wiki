@@ -10,7 +10,7 @@ A Claude Code plugin that maintains an LLM wiki (Karpathy pattern: immutable sou
 
 1. **Review before write.** No LLM-written page reaches the wiki unchecked. A reviewer agent reads every proposed change and escalates conflicts to the human.
 2. **Low token use.** Claude never reads or re-emits large bookkeeping files; mechanical checks run in code, not in a model.
-3. **Simple.** About 20 files: six skills, one agent, one CLI with seven subcommands. Plain files, git for history and undo. Requires only Python 3 stdlib and git; Ollama is optional.
+3. **Simple.** About 20 files: six skills, one agent, one CLI with seven subcommands. Plain files, git for history and undo. Requires Python 3 (stdlib only), git and Node (for Defuddle); Ollama is optional.
 4. **Shareable and updatable.** Installable from GitHub through the Claude Code marketplace; updates arrive with `claude plugin update`.
 
 ### Non-goals
@@ -45,7 +45,7 @@ A Claude Code plugin that maintains an LLM wiki (Karpathy pattern: immutable sou
 | D19 | The plugin hard-codes only `wiki/sources/` and `wiki/hot.md`. Other folders and files are each vault's choice; the template starts with `concepts/`, `entities/`, `questions/`, `sources/` and `index.base`. | Vault-specific folders (areas, canvases, meta) keep working without plugin code. |
 | D20 | The commit message is passed as `promote -m`; no message file. | One fewer draft artifact; the skill passes the same message to `--dry-run` and to reruns. |
 | D21 | `promote --delete <path>` removes wiki pages, for merges found by `dupes`. Only under `wiki/`; refused while any remaining page links to a deleted one. Deletions always go to the user. | Merging a duplicate deletes a page; dangling links would otherwise appear silently. |
-| D22 | Web pages are captured in full with Defuddle (`npx defuddle parse <url> --md`, needs Node) for both `ingest <URL>` and autoresearch. Without Node, or if Defuddle fails, WebFetch is the fallback and the capture's frontmatter says `capture: webfetch`, so the reviewer knows the evidence is model-processed. Web Clipper is an optional manual alternative for pages the user is reading. | WebFetch converts the page and passes it through a small model that answers a prompt, so the result can be shortened or paraphrased. Defuddle returned the full article in a test (6,821 words against 6,832 in the stored copy). The 1.6.0 ingest already used Defuddle; autoresearch did not. |
+| D22 | Web pages are captured only with Defuddle, pinned (`npx -y defuddle@0.19.13 parse <url> --md`), for `ingest <URL>` and autoresearch. No WebFetch fallback: if Defuddle fails or returns under 200 characters (paywall, script-only page), the capture stops and the user is told; Web Clipper is the manual way round. WebSearch is still used to find pages. | WebFetch passes the page through a small model that answers a prompt, so content can be shortened or paraphrased; evidence for the reviewer must be the page itself. Defuddle returned the full article in a test (6,821 words against 6,832 in the stored copy). Pinned so an upstream release cannot change captures silently. |
 
 ## 3. Architecture
 

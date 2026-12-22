@@ -9,10 +9,10 @@ Status: in development, not yet released. Design: [SPEC.md](SPEC.md).
 - Claude Code
 - Python 3 (standard library only)
 - git
+- Node, for capturing web pages in full with Defuddle
 - Obsidian with the core Bases plugin, to browse the index (optional)
-- Optional: Node, so web pages are captured in full with Defuddle; without it Claude falls back to WebFetch, which returns a model-processed version
 - Optional: Ollama, for the vault-wide duplicate scan
-- Optional: Obsidian Web Clipper, to save an article you are reading into `raw/` in full; `ingest <URL>` also works without it
+- Optional: Obsidian Web Clipper, to save an article you are reading into `raw/`; also the fallback for pages Defuddle cannot read
 
 ## Credits
 
