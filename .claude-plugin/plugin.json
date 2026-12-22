@@ -1,0 +1,20 @@
+{
+  "name": "obsidian-llm-wiki",
+  "version": "2.0.0-dev",
+  "description": "LLM wiki for Claude Code: ingest sources into a Markdown wiki, with a reviewer agent that checks every change before it is written.",
+  "author": {
+    "name": "the-c0d3r",
+    "url": "https://github.com/the-c0d3r"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/the-c0d3r/obsidian-llm-wiki",
+  "repository": "https://github.com/the-c0d3r/obsidian-llm-wiki",
+  "keywords": [
+    "llm-wiki",
+    "karpathy",
+    "obsidian",
+    "knowledge-base",
+    "markdown",
+    "pkm"
+  ]
+}

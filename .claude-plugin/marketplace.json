@@ -1,0 +1,14 @@
+{
+  "name": "obsidian-llm-wiki-marketplace",
+  "owner": {
+    "name": "the-c0d3r",
+    "url": "https://github.com/the-c0d3r"
+  },
+  "plugins": [
+    {
+      "name": "obsidian-llm-wiki",
+      "source": "./",
+      "description": "LLM wiki for Claude Code: ingest sources into a Markdown wiki, with a reviewer agent that checks every change before it is written."
+    }
+  ]
+}
