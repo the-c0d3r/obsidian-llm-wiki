@@ -521,7 +521,7 @@ class TestCapture(VaultTest):
         expected = hashlib.sha256((self.vault / raw_rel).read_bytes()).hexdigest()
         self.assertIn(f"source: {raw_rel}\nsource_hash: {expected}\n", (self.vault / "wiki/sources/x.md").read_text())
         self.assertEqual(self.wiki("lookup", "--source", raw_rel).stdout.strip(),
-                         "ingested:unknown:wiki/sources/x.md:unchanged")
+                         f"ingested:{self.today}:wiki/sources/x.md:unchanged")
 
     def test_captured_draft_promotes(self) -> None:
         git(self.vault, "config", "user.name", "tester")
