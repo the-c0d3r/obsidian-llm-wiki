@@ -17,7 +17,8 @@ Spawn the `wiki-reviewer` agent with: the op id, `.drafts/<op-id>/changes.diff`,
 - APPLY and no `--delete`: run `W promote <op-id> -m "<same message>"`. The skills never pre-approve `promote`, so in Claude Code's default permission mode the user is asked before every write; in bypass or auto mode it runs straight away.
 - ESCALATE, or any deletion: show the user the findings with their quotes, and a one-paragraph summary of the change (pages created, pages changed, pages deleted). Nothing is promoted until the user answers:
   - approve: `W promote <op-id> -m "<same message>" [--delete <path>]...`.
-  - change something: edit the drafts, then start again at step 1.
+  - change something specific (for example "replace the old callout"): make exactly that edit, run `check` again, then promote. The user's choice is the approval; no second review. If you change anything beyond what they chose, start again at step 1.
+  - rework the drafts more broadly: edit them, then start again at step 1.
   - discard: delete `.drafts/<op-id>/`.
 
 ## 5. Report
@@ -33,4 +34,5 @@ One line: what was promoted and the commit hash `promote` printed. If a step fai
 - One line per paragraph and per list item; never hard-wrap.
 - Filenames: ASCII only, no `: % \ " < > | ? *`; titles may keep any characters.
 - Link with `[[wikilinks]]` to pages that exist or are in the same op.
+- Change only what the user asked for. Propose any other edit you think a page needs (an answered open question, a stale line) separately; do not fold it into the op.
 - Never Write or Edit files under `wiki/` or `raw/` directly; only drafts.
