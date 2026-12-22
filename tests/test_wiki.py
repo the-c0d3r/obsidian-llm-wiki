@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime
+import os
 import shutil
 import subprocess
 import sys
@@ -14,9 +16,9 @@ CLI = REPO / "tool" / "wiki.py"
 FIXTURE = REPO / "tests" / "fixtures" / "vault"
 
 
-def run(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(CLI), *args],
-                          cwd=cwd, capture_output=True, text=True)
+def run(*args: str, cwd: Path | None = None, env: dict | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(CLI), *args], cwd=cwd, capture_output=True, text=True,
+                          env={**os.environ, **(env or {})})
 
 
 def snapshot(root: Path) -> dict[str, bytes]:
@@ -359,6 +361,109 @@ class TestPromote(VaultTest):
         r = self.promote()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.head()[1], ['"wiki/concepts/Caf\\303\\251 \\342\\200\\224 Notes.md"'])
+
+
+FAKE_DEFUDDLE = """import sys
+url = sys.argv[2]
+if "fail" in url:
+    sys.exit("fetch error: 403")
+if "short" in url:
+    print("Subscribe to read.")
+else:
+    print("# Article\\n\\n" + "Full article text. " * 60)
+"""
+
+
+class TestCapture(VaultTest):
+
+    def setUp(self) -> None:
+        super().setUp()
+        fake = self.tmp / "fake_defuddle.py"
+        fake.write_text(FAKE_DEFUDDLE)
+        self.env = {"WIKI_DEFUDDLE": f"{sys.executable} {fake}"}
+        self.today = datetime.date.today().isoformat()
+
+    def capture(self, *args: str):
+        return run("capture", *args, "--vault", str(self.vault), env=self.env)
+
+    def test_saves_into_op_drafts_with_frontmatter(self) -> None:
+        r = self.capture("https://example.com/posts/My-Great_Post.html", "--op", "op1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        rel = f".drafts/op1/pages/raw/articles/my-great-post-{self.today}.md"
+        self.assertEqual(r.stdout.strip(), f"{rel} | 182 words")
+        text = (self.vault / rel).read_text()
+        self.assertTrue(text.startswith(f'---\nurl: "https://example.com/posts/My-Great_Post.html"\nfetched: {self.today}\n'))
+        self.assertIn("Full article text.", text)
+
+    def test_several_urls_and_research_dir(self) -> None:
+        r = self.capture("https://a.example/x", "https://b.example/x", "--op", "op1", "--dir", "raw/research/topic")
+        lines = r.stdout.splitlines()
+        self.assertTrue(lines[0].startswith(f".drafts/op1/pages/raw/research/topic/x-{self.today}.md"))
+        self.assertTrue(lines[1].startswith(f".drafts/op1/pages/raw/research/topic/x-{self.today}-2.md"))
+
+    def test_existing_raw_file_not_overwritten(self) -> None:
+        existing = self.vault / f"raw/articles/x-{self.today}.md"
+        existing.write_text("keep me")
+        r = self.capture("https://a.example/x", "--op", "op1")
+        self.assertIn(f"raw/articles/x-{self.today}-2.md", r.stdout)
+        self.assertEqual(existing.read_text(), "keep me")
+
+    def test_failure_and_short_page_reported(self) -> None:
+        r = self.capture("https://a.example/fail", "https://a.example/short", "https://a.example/ok", "--op", "op1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("FAILED https://a.example/fail: fetch error: 403", r.stdout)
+        self.assertIn("FAILED https://a.example/short: only 18 characters", r.stdout)
+        self.assertIn(f"raw/articles/ok-{self.today}.md", r.stdout)
+
+    def test_dir_must_be_under_raw(self) -> None:
+        r = self.capture("https://a.example/x", "--op", "op1", "--dir", "wiki/concepts")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--dir must be a folder under raw/", r.stderr)
+
+    def test_captured_draft_promotes(self) -> None:
+        git(self.vault, "config", "user.name", "tester")
+        git(self.vault, "config", "user.email", "tester@example.com")
+        self.capture("https://a.example/x", "--op", "op1")
+        r = self.wiki("promote", "op1", "-m", "ingest: x")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((self.vault / f"raw/articles/x-{self.today}.md").is_file())
+
+
+class TestInit(unittest.TestCase):
+    ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp)
+
+    def test_new_vault_is_usable(self) -> None:
+        vault = self.tmp / "my vault"
+        r = run("init", str(vault), env=self.ENV)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("committed", r.stdout)
+        for rel in [".vault-meta/vault.json", "CLAUDE.md", "wiki/hot.md", "wiki/index.base", "wiki/sources/.gitkeep"]:
+            self.assertTrue((vault / rel).is_file(), rel)
+        self.assertEqual(run("lint", "--vault", str(vault)).returncode, 0)
+        self.assertIn("init: obsidian-llm-wiki vault", run("peek", "--vault", str(vault)).stdout)
+
+    def test_non_empty_dir_refused_untouched(self) -> None:
+        (self.tmp / "notes.md").write_text("mine")
+        r = run("init", str(self.tmp), env=self.ENV)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["notes.md"])
+
+    def test_inside_another_repo_gets_its_own(self) -> None:
+        outer = self.tmp / "outer"
+        outer.mkdir()
+        git(outer, "init", "-q")
+        r = run("init", str(outer / "vault"), env=self.ENV)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((outer / "vault" / ".git").is_dir())
+        log = subprocess.run(["git", "-C", str(outer), "log", "--oneline"], capture_output=True, text=True)
+        self.assertNotEqual(log.returncode, 0)   # outer repo still has no commits
 
 
 class TestLookup(VaultTest):

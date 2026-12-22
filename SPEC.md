@@ -10,7 +10,7 @@ A Claude Code plugin that maintains an LLM wiki (Karpathy pattern: immutable sou
 
 1. **Review before write.** No LLM-written page reaches the wiki unchecked. A reviewer agent reads every proposed change and escalates conflicts to the human.
 2. **Low token use.** Claude never reads or re-emits large bookkeeping files; mechanical checks run in code, not in a model.
-3. **Simple.** About 20 files: six skills, one agent, one CLI with seven subcommands. Plain files, git for history and undo. Requires Python 3 (stdlib only), git and Node (for Defuddle); Ollama is optional.
+3. **Simple.** About 20 files: six skills, one agent, one CLI with eight subcommands. Plain files, git for history and undo. Requires Python 3 (stdlib only), git and Node (for Defuddle); Ollama is optional.
 4. **Shareable and updatable.** Installable from GitHub through the Claude Code marketplace; updates arrive with `claude plugin update`.
 
 ### Non-goals
@@ -54,7 +54,7 @@ flowchart TB
   subgraph plugin["plugin (public repo)"]
     skills["skills/<br/>wiki, ingest, save, query, lint, autoresearch"]
     agent["agents/<br/>wiki-reviewer"]
-    cli["tool/wiki.py<br/>init, peek, find, lookup,<br/>promote, lint, dupes"]
+    cli["tool/wiki.py<br/>init, peek, find, lookup, capture,<br/>promote, lint, dupes"]
     hooks["hooks/<br/>SessionStart"]
     seed["templates/vault/"]
   end
@@ -78,7 +78,7 @@ flowchart TB
 
 ```mermaid
 flowchart TD
-  U(["user: ingest source"]) --> R["1 READ, bounded<br/>wiki.py lookup: URL or raw file already ingested, same hash?<br/>wiki.py peek: hot cache, recent operations<br/>wiki.py find: related and duplicate candidates<br/>source + up to 5 related pages"]
+  U(["user: ingest source"]) --> R["1 READ, bounded<br/>wiki.py lookup: URL or raw file already ingested, same hash?<br/>wiki.py peek: hot cache, recent operations<br/>wiki.py find: related and duplicate candidates<br/>URL source: wiki.py capture URL --op op-id<br/>(Defuddle, saved into the op's drafts; Claude reads it, never re-types it)<br/>source + up to 5 related pages"]
   R --> K{"already ingested,<br/>unchanged?"}
   K -- yes --> STOP(["stop"])
   K -- no --> D["2 DRAFT to .drafts/op-id/<br/>pages/: full text with summary:, vault-relative paths"]
@@ -138,7 +138,7 @@ flowchart TD
   R1 --> R2["round 2: gap fill<br/>max 5 targeted searches"]
   R2 --> G{"major gaps left<br/>and rounds left?"}
   G -- yes --> R3["round 3: one targeted pass"] --> CAP
-  G -- no --> CAP["capture each page in full (Defuddle)<br/>to raw/research/topic-slug/ with its URL"]
+  G -- no --> CAP["wiki.py capture URL... --op op-id<br/>--dir raw/research/topic-slug<br/>(Defuddle, full pages, one call per round)"]
   CAP --> SY["synthesize research page;<br/>every claim cites a capture"]
   SY --> ING["ingest from step 2, 4.1<br/>sources = the captures"]
 ```
@@ -182,7 +182,8 @@ Known limit: it cannot see a contradiction or duplicate in a page it did not rea
 
 | Subcommand | Does |
 | --- | --- |
-| `init <dir>` | create a vault from `templates/vault/`, `git init` |
+| `init <dir>` | create a vault from `templates/vault/` in a new or empty directory; its own `git init` and first commit, even inside another repo |
+| `capture URL... --op ID [--dir raw/...]` | run pinned Defuddle per URL; write the page with `url`, `fetched`, `capture` frontmatter into `.drafts/ID/pages/raw/...` (never over an existing file); report `path \| N words`; pages under 200 characters fail. `WIKI_DEFUDDLE` overrides the command |
 | `peek [--n N]` | `hot.md`, the last N commit subjects (default 5), page count, unfinished `.drafts/` ops |
 | `find <words> [--limit N]` | pages whose title, aliases, tags or summary contain every word; title hits first |
 | `lookup --url U` or `--source P` | find the source page whose frontmatter records URL `U` or raw path `P`; report its `source_hash` and whether the raw file still matches |
@@ -310,7 +311,7 @@ vault/
 
 | Phase | Work | Exit criteria |
 | --- | --- | --- |
-| P1 CLI | `init`, `peek`, `find`, `lookup`, `promote`, `lint`, ported from the 1.6.0 scripts; unit tests | T1 to T4 pass from a checkout outside the vault |
+| P1 CLI | `init`, `peek`, `find`, `lookup`, `capture`, `promote`, `lint`, ported from the 1.6.0 scripts; unit tests | T1 to T4 pass from a checkout outside the vault |
 | P2 Gate and skills | `wiki-reviewer`; the six skills; hook; `dupes` | T5 to T10 pass |
 | P3 Repo split and privacy | new repo from the 7.1 file list, one initial commit; synthetic fixtures; templates; README; LICENSE keeps the upstream MIT notice and adds the new copyright; README credits claude-obsidian and Karpathy | T12 clean |
 | P4 CI and release | GitHub Actions: unit tests, `claude plugin validate .`, privacy scan; tag `v2.0.0`; CHANGELOG | CI green on the tag; T13 passes |

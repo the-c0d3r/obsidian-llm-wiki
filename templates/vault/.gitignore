@@ -1,0 +1,4 @@
+.drafts/
+.vault-meta/dupes-cache.json
+.obsidian/workspace*.json
+.DS_Store

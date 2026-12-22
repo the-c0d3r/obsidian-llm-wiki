@@ -7,23 +7,28 @@ The vault is --vault, else the current directory; either must contain
 .vault-meta/vault.json.
 
 Usage:
+  wiki.py init DIR                         new vault from the template, under git
   wiki.py peek [--n N]                     hot cache, last N operations, page count, unfinished ops
   wiki.py find spaced repetition           pages whose title, aliases, tags or summary match all words
   wiki.py lookup --url https://example.com/article
   wiki.py lookup --source raw/articles/foo.md
   wiki.py lint [--drafts OP_ID]            dead links, orphans, frontmatter, hard wraps; exit 1 on findings
+  wiki.py capture URL [URL...] --op OP_ID [--dir raw/research/topic]
   wiki.py promote OP_ID -m "ingest: Title" [--delete wiki/x.md] [--dry-run]
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime
 import difflib
 import hashlib
+import os
 import re
 import shutil
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 MARKER = Path(".vault-meta") / "vault.json"
@@ -282,6 +287,81 @@ def cmd_lint(vault: Path, args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+# ── init ─────────────────────────────────────────────────────────────────────
+
+TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "vault"
+
+
+def cmd_init(args: argparse.Namespace) -> None:
+    """Create a vault from the template in an empty or new directory, under git."""
+    target = Path(args.dir).expanduser().resolve()
+    if target.exists() and any(target.iterdir()):
+        sys.exit(f"ERR: {target} is not empty; init only creates new vaults")
+    shutil.copytree(TEMPLATE, target, dirs_exist_ok=True)
+    # Never commit into an enclosing repository: the vault gets its own.
+    git_out(target, "init", "-q")
+    git_out(target, "add", "--", ".")
+    r = git_out(target, "commit", "-q", "-m", "init: obsidian-llm-wiki vault")
+    note = "committed" if r.returncode == 0 else "not committed (set git user.name and user.email, then commit)"
+    print(f"vault created at {target}; {note}")
+
+
+# ── capture ──────────────────────────────────────────────────────────────────
+
+DEFUDDLE = "npx -y defuddle@0.19.13"
+MIN_CAPTURE_CHARS = 200
+
+
+def url_slug(url: str) -> str:
+    """Last meaningful URL path segment (or the host), lowercased to [a-z0-9-], at most 60 chars."""
+    parsed = urllib.parse.urlparse(url)
+    segments = [s for s in parsed.path.split("/") if s]
+    base = re.sub(r"\.(html?|php|aspx?)$", "", segments[-1]) if segments else parsed.netloc
+    slug = re.sub(r"[^a-z0-9]+", "-", base.lower()).strip("-")
+    return slug[:60].rstrip("-") or "page"
+
+
+def unique_path(vault: Path, root: Path, rel: Path) -> Path:
+    """`rel`, or `rel` with -2, -3... when the vault or the drafts already have that file."""
+    candidate, n = rel, 1
+    while (vault / candidate).exists() or (root / candidate).exists():
+        n += 1
+        candidate = rel.with_name(f"{rel.stem}-{n}{rel.suffix}")
+    return candidate
+
+
+def cmd_capture(vault: Path, args: argparse.Namespace) -> None:
+    """Save each URL's main content as Markdown into the op's drafts; print `path | N words`."""
+    folder = Path(args.dir)
+    if folder.parts[:1] != ("raw",) or ".." in folder.parts:
+        sys.exit("ERR: --dir must be a folder under raw/")
+    root = vault / DRAFTS_DIR / args.op / "pages"
+    command = os.environ.get("WIKI_DEFUDDLE", DEFUDDLE).split()
+    today = datetime.date.today().isoformat()
+    failed = 0
+    for url in args.urls:
+        try:
+            r = subprocess.run([*command, "parse", url, "--md"], capture_output=True, text=True, timeout=180)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"FAILED {url}: {e}")
+            failed += 1
+            continue
+        content = r.stdout.strip()
+        if r.returncode != 0 or len(content) < MIN_CAPTURE_CHARS:
+            reason = r.stderr.strip().splitlines()[-1] if r.returncode != 0 and r.stderr.strip() \
+                else f"only {len(content)} characters (paywall or script-only page?)"
+            print(f"FAILED {url}: {reason}")
+            failed += 1
+            continue
+        rel = unique_path(vault, root, folder / f"{url_slug(url)}-{today}.md")
+        tool = "defuddle (WIKI_DEFUDDLE)" if "WIKI_DEFUDDLE" in os.environ else DEFUDDLE.split()[-1]
+        text = f'---\nurl: "{url}"\nfetched: {today}\ncapture: {tool}\n---\n\n{content}\n'
+        write_atomic(root / rel, text.encode("utf-8"))
+        print(f"{(root / rel).relative_to(vault)} | {len(content.split())} words")
+    if failed:
+        sys.exit(1)
+
+
 # ── promote ──────────────────────────────────────────────────────────────────
 
 def git_out(vault: Path, *args: str) -> subprocess.CompletedProcess:
@@ -459,6 +539,9 @@ def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="wiki.py", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="command", required=True)
 
+    sp = sub.add_parser("init", help="create a new vault from the template")
+    sp.add_argument("dir", help="new or empty directory")
+
     sp = sub.add_parser("peek", parents=[common],
                         help="hot cache, recent operations, page count, unfinished ops")
     sp.add_argument("--n", type=int, default=5, help="recent operations to list (default 5)")
@@ -473,6 +556,12 @@ def main(argv: list[str] | None = None) -> None:
                         help="dead links, orphans, missing frontmatter or summary, hard wraps")
     sp.add_argument("--drafts", metavar="OP_ID", help="check one operation's draft pages instead")
     sp.set_defaults(func=cmd_lint)
+
+    sp = sub.add_parser("capture", parents=[common], help="save web pages in full into an op's drafts")
+    sp.add_argument("urls", nargs="+", help="one or more URLs")
+    sp.add_argument("--op", required=True, help="operation id (folder under .drafts/)")
+    sp.add_argument("--dir", default="raw/articles", help="raw/ folder to save into (default raw/articles)")
+    sp.set_defaults(func=cmd_capture)
 
     sp = sub.add_parser("promote", parents=[common], help="apply an operation's drafts and commit")
     sp.add_argument("op_id", help="folder name under .drafts/")
@@ -489,7 +578,10 @@ def main(argv: list[str] | None = None) -> None:
     sp.set_defaults(func=cmd_lookup)
 
     args = p.parse_args(argv)
-    args.func(resolve_vault(args.vault), args)
+    if args.command == "init":
+        cmd_init(args)
+    else:
+        args.func(resolve_vault(args.vault), args)
 
 
 if __name__ == "__main__":

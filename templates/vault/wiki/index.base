@@ -1,0 +1,20 @@
+filters:
+  and:
+    - file.inFolder("wiki")
+    - 'file.ext == "md"'
+    - 'file.name != "hot.md"'
+properties:
+  note.summary:
+    displayName: Summary
+views:
+  - type: table
+    name: Index
+    groupBy:
+      property: file.folder
+      direction: ASC
+    sort:
+      - property: file.name
+        direction: ASC
+    order:
+      - file.name
+      - summary
