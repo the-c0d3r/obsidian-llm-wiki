@@ -10,5 +10,5 @@ allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/tool/wiki.py" peek), Bash("${CLAUDE_P
 
 1. Save only what the user selected. If that is unclear, ask in one question.
 2. `W find <words>` for the topic. If a page already covers it, propose adding to that page (`W draft`, then Edit) instead of a new one.
-3. Draft the note: answers and analyses usually go to `wiki/questions/`, ideas to `wiki/concepts/`. Frontmatter `title`, `summary`, `created`, `tags`. Link to the pages it relies on.
+3. Draft the note: answers and analyses usually go to `wiki/questions/`, ideas to `wiki/concepts/`. Frontmatter `title`, `summary`, `tags` (`promote` adds the dates). Link to the pages it relies on.
 4. Gate with message `save: <title>`. There is no source; tell the reviewer the content comes from the conversation.

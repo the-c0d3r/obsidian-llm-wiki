@@ -469,9 +469,16 @@ def cmd_capture(vault: Path, args: argparse.Namespace) -> None:
 
 # ── promote ──────────────────────────────────────────────────────────────────
 
-def promote_problems(vault: Path, drafts: dict[Path, bytes], deletes: list[Path]) -> list[str]:
-    """Every reason not to promote; empty means safe. Nothing is written here."""
-    problems = []
+def finding_kind(rel: Path, finding: str) -> str:
+    """`dead link: [[X]]` from `wiki/a.md:12: dead link: [[X]]`: a finding without its location."""
+    return finding[len(f"{rel}:"):].split(":", 1)[1].strip()
+
+
+def promote_problems(vault: Path, drafts: dict[Path, bytes], deletes: list[Path]) -> tuple[list[str], list[str]]:
+    """(problems, warnings): problems block the promote; warnings are lint findings a drafted
+    page already had before this op. Nothing is written here."""
+    problems: list[str] = []
+    warnings: list[str] = []
     for rel in list(drafts) + deletes:
         if rel.is_absolute() or ".." in rel.parts:
             problems.append(f"{rel}: path must stay inside the vault")
@@ -489,7 +496,7 @@ def promote_problems(vault: Path, drafts: dict[Path, bytes], deletes: list[Path]
 
     if git_out(vault, "rev-parse", "--is-inside-work-tree").returncode != 0:
         problems.append("vault is not a git repository")
-        return problems
+        return problems, warnings
     status = git_out(vault, "status", "--porcelain", "-z", "--", *map(str, list(drafts) + deletes)).stdout
     for entry in filter(None, status.split("\0")):
         rel = Path(entry[3:])
@@ -502,10 +509,17 @@ def promote_problems(vault: Path, drafts: dict[Path, bytes], deletes: list[Path]
 
     # Drafts must lint clean against the vault as it will be after the promote.
     deleted_keys = set().union(*(page_keys(r) for r in deletes)) if deletes else set()
+    # Findings the page already had (judged against the vault as it is now) only warn:
+    # the op should change what the user asked for, not fix unrelated old problems.
     known = link_index(vault, [vault / r for r in drafts]) - deleted_keys
+    known_now = link_index(vault, [])
     for rel, data in drafts.items():
-        if rel.suffix == ".md" and rel.parts[:1] == ("wiki",):
-            problems += lint_page(rel, data.decode("utf-8", errors="replace"), known)
+        if is_wiki_page(rel):
+            existing = vault / rel
+            before = {finding_kind(rel, f) for f in lint_page(rel, existing.read_text(encoding="utf-8", errors="replace"),
+                                                              known_now)} if existing.is_file() else set()
+            for f in lint_page(rel, data.decode("utf-8", errors="replace"), known):
+                (warnings if finding_kind(rel, f) in before else problems).append(f)
 
     # No remaining page may link to a deleted one.
     if deleted_keys:
@@ -516,7 +530,7 @@ def promote_problems(vault: Path, drafts: dict[Path, bytes], deletes: list[Path]
             for target in link_targets(page.read_text(encoding="utf-8", errors="replace")):
                 if target.casefold() in deleted_keys:
                     problems.append(f"{rel}: still links to deleted page [[{target}]]")
-    return problems
+    return problems, warnings
 
 
 def cmd_draft(vault: Path, args: argparse.Namespace) -> None:
@@ -608,10 +622,12 @@ def cmd_promote(vault: Path, args: argparse.Namespace) -> None:
     drafts = {rel: fill_source_hash(rel, data, vault, drafts) for rel, data in drafts.items()}
     drafts = {rel: keep_creation_date(rel, data, vault) for rel, data in drafts.items()}
 
-    problems = promote_problems(vault, drafts, deletes)
-    if problems:
+    problems, warnings = promote_problems(vault, drafts, deletes)
+    if problems and not args.dry_run:
         print("\n".join(problems))
         sys.exit(f"ERR: not promoted; {len(problems)} problem(s)")
+    for w in warnings:
+        print(f"existing, not blocking: {w}")
 
     # modified_date is ignored when comparing, so a rerun after a crash sees no change;
     # only pages that really changed get a new stamp.
@@ -635,7 +651,10 @@ def cmd_promote(vault: Path, args: argparse.Namespace) -> None:
             lines += difflib.unified_diff(old, [], fromfile=f"a/{rel}", tofile="/dev/null")
         lines.append(f"\nCommit message: {args.message}\n")
         diff_path = op_dir / "changes.diff"
-        write_atomic(diff_path, "".join(lines).encode("utf-8"))
+        write_atomic(diff_path, "".join(lines).encode("utf-8"))      # written even on refusal, to inspect
+        if problems:
+            print("\n".join(problems))
+            sys.exit(f"ERR: not promotable; {len(problems)} problem(s); diff in {diff_path.relative_to(vault)}")
         print(f"{len(changed)} to write, {len(drafts) - len(changed)} unchanged, {len(to_delete)} to delete; "
               f"diff in {diff_path.relative_to(vault)}")
         return

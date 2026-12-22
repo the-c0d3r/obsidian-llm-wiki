@@ -303,12 +303,44 @@ class TestPromote(VaultTest):
         del after[".drafts/op1/changes.diff"]
         self.assertEqual(after, before)
 
-    def test_dry_run_reports_lint_findings_without_diff(self) -> None:
+    def test_check_refuses_but_still_writes_diff(self) -> None:
         self.draft(self.NEW, self.NEW_TEXT + "Broken [[Nowhere]].\n")
         r = self.check()
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("dead link: [[Nowhere]]", r.stdout)
-        self.assertFalse((self.vault / ".drafts/op1/changes.diff").exists())
+        self.assertIn("+Broken [[Nowhere]].", (self.vault / ".drafts/op1/changes.diff").read_text())
+
+    def existing_page_with_dead_link(self) -> Path:
+        rel = "wiki/concepts/Interleaving.md"
+        page = self.vault / rel
+        page.write_text(page.read_text() + "\nOld link to [[Gone]].\n")
+        git(self.vault, "commit", "-qam", "old dead link")
+        self.wiki("draft", "op1", rel)
+        return self.vault / ".drafts/op1/pages" / rel
+
+    def test_existing_finding_only_warns(self) -> None:
+        copy = self.existing_page_with_dead_link()
+        copy.write_text(copy.read_text() + "\nA requested addition.\n")
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("existing, not blocking: wiki/concepts/Interleaving.md:", r.stdout)
+        self.assertIn("dead link: [[Gone]]", r.stdout)
+
+    def test_new_finding_on_same_page_blocks(self) -> None:
+        copy = self.existing_page_with_dead_link()
+        copy.write_text(copy.read_text() + "\nNew link to [[Nowhere]].\n")
+        r = self.promote()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("dead link: [[Nowhere]]", r.stdout.split("ERR")[0].split("existing, not blocking")[-1])
+
+    def test_link_to_page_deleted_in_same_op_blocks(self) -> None:
+        self.draft(self.NEW, self.NEW_TEXT + "See [[Interleaving]].\n")
+        sr = self.vault / "wiki/concepts/Spaced Repetition.md"
+        self.draft("wiki/concepts/Spaced Repetition.md", sr.read_text().replace("Pairs well with [[Interleaving]].", ""))
+        r = self.promote("--delete", "wiki/concepts/Interleaving.md")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Retrieval Practice.md:", r.stdout)
+        self.assertIn("dead link: [[Interleaving]]", r.stdout)
 
     def test_promote_writes_commits_only_op_paths_and_clears_drafts(self) -> None:
         (self.vault / "wiki" / "scratch-note.md").write_text("user's unrelated uncommitted edit\n")

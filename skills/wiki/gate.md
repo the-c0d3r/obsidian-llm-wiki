@@ -6,18 +6,18 @@ Every change to the vault goes through these steps. `W` below means `"${CLAUDE_P
 
 Run `W check <op-id> -m "<type>: <title>" [--delete <path>]...`. The message is the log entry: `<type>` is `ingest`, `save`, `research`, `lint` or `merge`; the title names what changed. Use the same message and `--delete` arguments in step 4.
 
-`check` lints the drafts and checks everything `promote` would, without writing; on success it writes `.drafts/<op-id>/changes.diff` and prints one summary line. You do not need to read the diff. If it refuses, it lists every problem: fix lint findings in the drafts and run it again; for uncommitted user edits, a raw file that would change, or links to a deleted page, fix the cause or ask the user. Do not work around it.
+`check` lints the drafts and checks everything `promote` would, without writing to the vault. It always writes `.drafts/<op-id>/changes.diff` and prints one summary line; you do not need to read the diff. Findings a page already had before this op print as `existing, not blocking`: leave them unless the user asked. If it refuses, it lists every problem: fix lint findings the drafts introduced and run it again; for uncommitted user edits, a raw file that would change, or links to a deleted page, fix the cause or ask the user. Do not work around it.
 
 ## 3. Review
 
-Spawn the `wiki-reviewer` agent with: the op id, `.drafts/<op-id>/changes.diff`, the source paths as they exist now (a source captured in this op is at `.drafts/<op-id>/pages/raw/...`; none for a saved note) and the related pages you read. Wait for its verdict.
+Spawn the `wiki-reviewer` agent with: the user's request in one or two sentences, the op id, `.drafts/<op-id>/changes.diff`, the source paths as they exist now (a source captured in this op is at `.drafts/<op-id>/pages/raw/...`; none for a saved note) and the related pages you read. Wait for its verdict.
 
 ## 4. Decide
 
 - APPLY and no `--delete`: run `W promote <op-id> -m "<same message>"`. The skills never pre-approve `promote`, so in Claude Code's default permission mode the user is asked before every write; in bypass or auto mode it runs straight away.
 - ESCALATE, or any deletion: show the user the findings with their quotes, and a one-paragraph summary of the change (pages created, pages changed, pages deleted). Nothing is promoted until the user answers:
   - approve: `W promote <op-id> -m "<same message>" [--delete <path>]...`.
-  - change something specific (for example "replace the old callout"): make exactly that edit, run `check` again, then promote. The user's choice is the approval; no second review. If you change anything beyond what they chose, start again at step 1.
+  - change something specific (for example "replace the old callout", or fixes on other pages the reviewer pointed to): make exactly those edits, adding pages to the op if the fixes need them, run `check` again, then promote. The user's choice is the approval; no second review. If you change anything beyond what they chose, start again at step 1.
   - rework the drafts more broadly: edit them, then start again at step 1.
   - discard: delete `.drafts/<op-id>/`.
 

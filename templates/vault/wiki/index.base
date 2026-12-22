@@ -2,7 +2,6 @@ filters:
   and:
     - file.inFolder("wiki")
     - 'file.ext == "md"'
-    - 'file.name != "hot.md"'
 properties:
   note.summary:
     displayName: Summary
