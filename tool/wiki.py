@@ -13,7 +13,7 @@ Usage:
   wiki.py lookup --url https://example.com/article
   wiki.py lookup --source raw/articles/foo.md
   wiki.py lint [--drafts OP_ID]            dead links, orphans, frontmatter, hard wraps; exit 1 on findings
-  wiki.py dupes [--threshold 0.8] [--ollama http://127.0.0.1:11434]
+  wiki.py dupes [--threshold 0.88] [--ollama http://127.0.0.1:11434]
   wiki.py capture URL [URL...] --op OP_ID [--dir raw/research/topic]
   wiki.py draft OP_ID wiki/concepts/X.md   copy a page into the drafts, then Edit the copy
   wiki.py promote OP_ID -m "ingest: Title" [--delete wiki/x.md] [--dry-run]
@@ -571,6 +571,10 @@ def cmd_dupes(vault: Path, args: argparse.Namespace) -> None:
 
     entries: dict[str, tuple[str, str]] = {}          # rel -> (hash, text to embed)
     for page in pages(vault):
+        # A source page always resembles the concept pages written from it; repeat
+        # ingests of one source are caught by `lookup` instead.
+        if page.relative_to(vault).parts[:2] == ("wiki", "sources"):
+            continue
         text = page.read_text(encoding="utf-8", errors="replace")
         fm = frontmatter(text)
         if fm.get("type") == "meta":
@@ -699,7 +703,7 @@ def main(argv: list[str] | None = None) -> None:
 
     sp = sub.add_parser("dupes", parents=[common], help="likely duplicate pages, via a local Ollama")
     sp.add_argument("--model", default="nomic-embed-text", help="embedding model (default nomic-embed-text)")
-    sp.add_argument("--threshold", type=float, default=0.80, help="minimum cosine similarity (default 0.80)")
+    sp.add_argument("--threshold", type=float, default=0.88, help="minimum cosine similarity (default 0.88)")
     sp.add_argument("--top", type=int, default=30, help="pairs to print (default 30)")
     sp.add_argument("--ollama", default="http://127.0.0.1:11434", help="local Ollama URL")
     sp.set_defaults(func=cmd_dupes)

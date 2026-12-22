@@ -566,26 +566,26 @@ class TestDupes(VaultTest):
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = r.stdout.splitlines()
         self.assertRegex(lines[0], r"^0\.9\d\d \| wiki/concepts/Interleaving.md \| wiki/concepts/Mixed Practice.md$")
-        self.assertIn("1 pair(s) at or above 0.95 among 4 pages (4 embedded, 0 cached)", lines[-1])
+        self.assertIn("1 pair(s) at or above 0.95 among 3 pages (3 embedded, 0 cached)", lines[-1])
 
     def test_cache_reused_and_only_changed_page_reembedded(self) -> None:
         self.dupes()
-        self.assertEqual(len(FakeOllama.embed_inputs), 4)
-        self.assertIn("(0 embedded, 4 cached)", self.dupes().stdout)
+        self.assertEqual(len(FakeOllama.embed_inputs), 3)
+        self.assertIn("(0 embedded, 3 cached)", self.dupes().stdout)
         page = self.vault / "wiki/concepts/Interleaving.md"
         page.write_text(page.read_text() + "\nNew paragraph.\n")
-        self.assertIn("(1 embedded, 3 cached)", self.dupes().stdout)
+        self.assertIn("(1 embedded, 2 cached)", self.dupes().stdout)
         self.assertTrue((self.vault / ".vault-meta/dupes-cache.json").is_file())
 
     def test_model_change_invalidates_cache(self) -> None:
         FakeOllama.models.append("mxbai-embed-large:latest")
         self.dupes()
-        self.assertIn("(4 embedded, 0 cached)", self.dupes("--model", "mxbai-embed-large").stdout)
+        self.assertIn("(3 embedded, 0 cached)", self.dupes("--model", "mxbai-embed-large").stdout)
 
     def test_meta_pages_skipped(self) -> None:
         (self.vault / "wiki/meta").mkdir()
         (self.vault / "wiki/meta/report.md").write_text('---\ntype: meta\ntitle: "r"\n---\n\nReport.\n')
-        self.assertIn("among 4 pages", self.dupes().stdout)
+        self.assertIn("among 3 pages", self.dupes().stdout)
 
     def test_model_not_pulled(self) -> None:
         r = self.dupes("--model", "missing-model")
