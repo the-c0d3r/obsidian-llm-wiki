@@ -9,4 +9,4 @@ tags: [learning, memory]
 
 # Spaced Repetition
 
-Review at increasing intervals. Source: [[spaced-repetition-basics]].
+Review at increasing intervals. Source: [[spaced-repetition-basics]]. Pairs well with [[Interleaving]].

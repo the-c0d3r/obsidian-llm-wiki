@@ -11,6 +11,7 @@ Usage:
   wiki.py find spaced repetition           pages whose title, aliases, tags or summary match all words
   wiki.py lookup --url https://example.com/article
   wiki.py lookup --source raw/articles/foo.md
+  wiki.py lint [--drafts OP_ID]            dead links, orphans, frontmatter, hard wraps; exit 1 on findings
 """
 
 from __future__ import annotations
@@ -149,6 +150,134 @@ def cmd_find(vault: Path, args: argparse.Namespace) -> None:
         print(f"({len(hits) - args.limit} more; add words to narrow the search)")
 
 
+# ── lint ─────────────────────────────────────────────────────────────────────
+
+_LINK_RE = re.compile(r"!?\[\[([^\]]+?)\]\]")
+_FENCE_RE = re.compile(r"^(```|~~~)")
+_CODE_SPAN_RE = re.compile(r"`[^`\n]*`")
+
+
+def link_targets(line: str) -> list[str]:
+    """Wikilink targets on a line, without alias, heading or block parts."""
+    targets = []
+    for m in _LINK_RE.finditer(_CODE_SPAN_RE.sub("", line)):
+        target = re.split(r"\\?[|#^]", m.group(1), maxsplit=1)[0].strip()   # \| inside tables
+        if target:
+            targets.append(target)
+    return targets
+
+
+def prose_lines(text: str):
+    """Yield (line number, line) outside frontmatter; code fences yield as empty lines."""
+    lines = text.splitlines()
+    start = 0
+    m = _FM_RE.match(text)
+    if m:
+        start = text[:m.end()].count("\n")
+    in_fence = False
+    for n, line in enumerate(lines[start:], start + 1):
+        if _FENCE_RE.match(line.strip()):
+            in_fence = not in_fence
+        yield n, "" if in_fence or _FENCE_RE.match(line.strip()) else line
+
+
+def is_prose(line: str) -> bool:
+    """A paragraph line: not blank, heading, list, quote, table, rule, embed or HTML."""
+    s = line.strip()
+    return bool(s) and not re.match(r"(#|[-*+] |\d+[.)] |>|\||---|___|\*\*\*$|!\[\[|<)", s)
+
+
+def is_wrapped(previous: str, line: str) -> bool:
+    """Two prose lines where the first stops mid-sentence and the second continues in lowercase."""
+    return (is_prose(previous) and is_prose(line)
+            and not re.search(r"[.!?:;)\"'*]$", previous.rstrip())
+            and line.lstrip()[:1].islower())
+
+
+def link_index(vault: Path, extra: list[Path]) -> set[str]:
+    """Every name a wikilink may use to reach a file: stem, file name, relative paths."""
+    names: set[str] = set()
+    files = [p for p in vault.rglob("*") if p.is_file()
+             and not any(part.startswith(".") for part in p.relative_to(vault).parts)]
+    for p in files + extra:
+        rel = p.relative_to(vault) if p.is_relative_to(vault) else p
+        for path in {rel, rel.relative_to("wiki") if rel.parts[:1] == ("wiki",) else rel}:
+            names.add(str(path).casefold())
+            if path.suffix == ".md":
+                names.add(str(path.with_suffix("")).casefold())
+        names.add(p.name.casefold())
+        if p.suffix == ".md":
+            names.add(p.stem.casefold())
+    return names
+
+
+def lint_page(rel: Path, text: str, known: set[str]) -> list[str]:
+    findings = []
+    fm = frontmatter(text)
+    if not fm:
+        findings.append(f"{rel}:1: frontmatter: missing")
+    elif not fm.get("summary"):
+        findings.append(f"{rel}:1: frontmatter: no summary")
+
+    previous = ""
+    for n, line in prose_lines(text):
+        for target in link_targets(line):
+            if target.casefold() not in known:
+                findings.append(f"{rel}:{n}: dead link: [[{target}]]")
+        if is_wrapped(previous, line):
+            findings.append(f"{rel}:{n}: hard wrap: sentence continues on a new line")
+        previous = line
+    # frontmatter links (related:, sources:) count too
+    m = _FM_RE.match(text)
+    if m:
+        for n, line in enumerate(m.group(1).splitlines(), 2):
+            for target in link_targets(line):
+                if target.casefold() not in known:
+                    findings.append(f"{rel}:{n}: dead link: [[{target}]]")
+    return findings
+
+
+def orphans(vault: Path) -> list[str]:
+    """Pages no other page links to; index.md, hot.md and log.md do not count as linkers."""
+    all_pages = list(pages(vault))
+    links = {p: {t.casefold() for t in link_targets(p.read_text(encoding="utf-8", errors="replace"))}
+             for p in all_pages}
+    found = []
+    for page in all_pages:
+        keys = {page.stem.casefold(),
+                str(page.relative_to(vault / "wiki").with_suffix("")).casefold(),
+                str(page.relative_to(vault).with_suffix("")).casefold()}
+        if not any(keys & targets for other, targets in links.items() if other != page):
+            found.append(f"{page.relative_to(vault)}:1: orphan: no page links here")
+    return found
+
+
+def cmd_lint(vault: Path, args: argparse.Namespace) -> None:
+    """Print `path:line: kind: detail` per finding; exit 1 when there are findings."""
+    if args.drafts:
+        root = vault / DRAFTS_DIR / args.drafts / "pages"
+        if not root.is_dir():
+            sys.exit(f"ERR: no drafts at {root.relative_to(vault)}")
+        drafted = sorted(root.rglob("*.md"))
+        known = link_index(vault, [vault / p.relative_to(root) for p in drafted])
+        targets = [(p.relative_to(root), p) for p in drafted]
+    else:
+        known = link_index(vault, [])
+        targets = [(p.relative_to(vault), p) for p in pages(vault)]
+
+    findings = []
+    for rel, path in targets:
+        findings += lint_page(rel, path.read_text(encoding="utf-8", errors="replace"), known)
+    if not args.drafts:
+        findings += orphans(vault)
+
+    for f in findings:
+        print(f)
+    print(f"{len(findings)} finding(s) in {len(targets)} page(s)")
+    if findings:
+        sys.exit(1)
+
+
 # ── lookup ───────────────────────────────────────────────────────────────────
 
 def source_pages(vault: Path):
@@ -207,6 +336,11 @@ def main(argv: list[str] | None = None) -> None:
     sp.add_argument("words", nargs="+", help="all words must match (case-insensitive)")
     sp.add_argument("--limit", type=int, default=20, help="maximum results (default 20)")
     sp.set_defaults(func=cmd_find)
+
+    sp = sub.add_parser("lint", parents=[common],
+                        help="dead links, orphans, missing frontmatter or summary, hard wraps")
+    sp.add_argument("--drafts", metavar="OP_ID", help="check one operation's draft pages instead")
+    sp.set_defaults(func=cmd_lint)
 
     sp = sub.add_parser("lookup", parents=[common], help="has this source been ingested?")
     g = sp.add_mutually_exclusive_group(required=True)

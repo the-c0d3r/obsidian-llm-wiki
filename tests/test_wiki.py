@@ -127,6 +127,99 @@ class TestFind(VaultTest):
         self.assertEqual(self.wiki("find", "hot", "cache").stdout.strip(), "(no matches)")
 
 
+PAGE_HEAD = '---\ntitle: "{title}"\nsummary: "test page"\n---\n\n'
+
+
+class TestLint(VaultTest):
+
+    def page(self, rel: str, text: str, head: str = PAGE_HEAD) -> None:
+        path = self.vault / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(head.format(title=path.stem) + text)
+
+    def findings(self, *extra: str) -> list[str]:
+        r = self.wiki("lint", *extra)
+        return r.stdout.splitlines()[:-1]
+
+    def test_clean_vault(self) -> None:
+        r = self.wiki("lint")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("0 finding(s) in 3 page(s)", r.stdout)
+
+    def test_dead_link_with_line_and_exit_code(self) -> None:
+        self.page("wiki/concepts/A.md", "See [[Interleaving]].\n\nAnd [[Nowhere]].\n")
+        r = self.wiki("lint")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("wiki/concepts/A.md:8: dead link: [[Nowhere]]", r.stdout)
+
+    def test_alias_heading_path_and_embed_links_resolve(self) -> None:
+        (self.vault / "_attachments").mkdir()
+        (self.vault / "_attachments" / "chart.png").write_bytes(b"png")
+        self.page("wiki/concepts/A.md", "[[Interleaving|mixing]] [[Spaced Repetition#History]] "
+                                        "[[concepts/Interleaving]] ![[chart.png]] [[interleaving]]\n")
+        self.assertNotIn("dead link", "\n".join(self.findings()))
+
+    def test_missing_attachment_is_dead(self) -> None:
+        self.page("wiki/concepts/A.md", "See [[Interleaving]] ![[missing.png]]\n")
+        self.assertIn("wiki/concepts/A.md:6: dead link: [[missing.png]]", self.findings())
+
+    def test_links_in_code_ignored(self) -> None:
+        self.page("wiki/concepts/A.md", "See [[Interleaving]] and `[[Nope]]`.\n\n```\n[[Nope]]\n```\n")
+        self.assertNotIn("dead link", "\n".join(self.findings()))
+
+    def test_dead_link_in_frontmatter(self) -> None:
+        head = '---\ntitle: "{title}"\nsummary: "s"\nrelated:\n  - "[[Nope]]"\n---\n\n'
+        self.page("wiki/concepts/A.md", "See [[Interleaving]].\n", head)
+        self.assertIn("wiki/concepts/A.md:5: dead link: [[Nope]]", self.findings())
+
+    def test_missing_summary_and_frontmatter(self) -> None:
+        self.page("wiki/concepts/A.md", "See [[B]].\n", '---\ntitle: "{title}"\n---\n\n')
+        self.page("wiki/concepts/B.md", "See [[A]].\n", "")
+        out = self.findings()
+        self.assertIn("wiki/concepts/A.md:1: frontmatter: no summary", out)
+        self.assertIn("wiki/concepts/B.md:1: frontmatter: missing", out)
+
+    def test_hard_wrap(self) -> None:
+        self.page("wiki/concepts/A.md",
+                  "# Heading\nFirst line of a paragraph\nthat continues here.\n\n"
+                  "- list item\n- another item\n\n| a | b |\n| - | - |\n\nSee [[Interleaving]].\n")
+        wraps = [f for f in self.findings() if "hard wrap" in f]
+        self.assertEqual(wraps, ["wiki/concepts/A.md:8: hard wrap: sentence continues on a new line"])
+
+    def test_intentional_line_breaks_not_wraps(self) -> None:
+        self.page("wiki/concepts/A.md",
+                  "**Source:** example.com, 2026\n**Date:** 2026\n\n"
+                  "Run this first\n```\nls\n```\nthen check the output. See [[Interleaving]].\n"
+                  "A sentence ends here.\nanother starts lowercase.\n")
+        self.assertNotIn("hard wrap", "\n".join(self.findings()))
+
+    def test_escaped_pipe_in_table_link(self) -> None:
+        self.page("wiki/concepts/A.md", "| page |\n| - |\n| [[Interleaving\\|mixing]] |\n")
+        self.assertNotIn("dead link", "\n".join(self.findings()))
+
+    def test_orphan_ignores_hot_cache_and_self_links(self) -> None:
+        self.page("wiki/concepts/Lonely.md", "I link to [[Lonely]] and [[Interleaving]].\n")
+        hot = self.vault / "wiki" / "hot.md"
+        hot.write_text(hot.read_text() + "\n- [[Lonely]]\n")
+        self.assertIn("wiki/concepts/Lonely.md:1: orphan: no page links here", self.findings())
+
+    def test_drafts_resolve_against_vault_and_each_other(self) -> None:
+        pages_dir = ".drafts/op1/pages/wiki/concepts"
+        self.page(f"{pages_dir}/New A.md", "See [[New B]] and [[Interleaving]] and [[Missing]].\n")
+        self.page(f"{pages_dir}/New B.md", "Unlinked draft, no orphan check.\n")
+        r = self.wiki("lint", "--drafts", "op1")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout.splitlines(), [
+            "wiki/concepts/New A.md:6: dead link: [[Missing]]",
+            "1 finding(s) in 2 page(s)",
+        ])
+
+    def test_unknown_drafts_op(self) -> None:
+        r = self.wiki("lint", "--drafts", "nope")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no drafts at .drafts/nope/pages", r.stderr)
+
+
 class TestLookup(VaultTest):
     PAGE = "wiki/sources/spaced-repetition-basics.md"
     RAW = "raw/articles/spaced-repetition-basics.md"

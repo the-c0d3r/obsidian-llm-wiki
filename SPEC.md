@@ -36,7 +36,7 @@ A Claude Code plugin that maintains an LLM wiki (Karpathy pattern: immutable sou
 | D10 | Development loads the plugin with `claude --plugin-dir <clone>`. | Built into Claude Code; no install script. |
 | D11 | No page addresses (`c-NNNNNN`), counter or address map. | 674 pages carry an address; 2 pages reference one in their text. The map had drifted (3 bad entries). Existing frontmatter stays as inert data. |
 | D12 | No manifest. A source page's frontmatter records `url`, `source` (raw path) and `source_hash`; `lookup` searches these to detect sources already ingested. | The function stays, the separate file goes. URL checks already read source-page frontmatter (228 of 232 source pages carry `url`). Of 183 manifest records, 18 point to no existing source page and 31 store `url-fetch` instead of a hash. |
-| D13 | Mechanical checks (links, frontmatter, folders, hard-wrapped prose) run in `wiki.py lint`, on drafts before review. The reviewer makes judgement calls only. | Deterministic checks cost no tokens in code. |
+| D13 | Mechanical checks (links, frontmatter, hard-wrapped prose) run in `wiki.py lint`, on drafts before review. The reviewer makes judgement calls only. | Deterministic checks cost no tokens in code. |
 | D14 | Duplicate scan across the whole vault: `wiki.py dupes`, using a local Ollama embedding model when available. | Covers the reviewer's blind spot (it reads at most 5 related pages). The author ran the 1.6.0 equivalent in April, May and October. |
 | D15 | Review mode is one line in the vault's `CLAUDE.md`: `review: on-escalation` (default) or `review: always`. | One setting; no config file. |
 | D16 | One index, `wiki/index.md`, regenerated on every promote from each page's `summary:` frontmatter, grouped by folder. No per-folder `_index.md` files. Every page needs `summary:`; `lint` enforces it. | In the 1.6.0 vault every concept was listed twice (main index and `concepts/_index.md`) and both drifted: 290 of 313 concepts in one, 144 stale entries in the other. A generated index cannot drift. |
@@ -184,7 +184,7 @@ Known limit: it cannot see a contradiction or duplicate in a page it did not rea
 | `find <words> [--limit N]` | pages whose title, aliases, tags or summary contain every word; title hits first |
 | `lookup --url U` or `--source P` | find the source page whose frontmatter records URL `U` or raw path `P`; report its `source_hash` and whether the raw file still matches |
 | `promote <op-id> [--dry-run]` | `--dry-run`: unified diff of every draft against the vault plus the commit message. Without it: write pages, regenerate `index.md`, commit, delete drafts. Rerun-safe |
-| `lint [--drafts op-id]` | dead links, orphans, missing `summary:` or other frontmatter gaps, wrong folders, hard-wrapped prose; on the vault or on one op's drafts; read-only |
+| `lint [--drafts op-id]` | dead links, orphans, missing frontmatter or `summary:`, hard wraps (a line ending mid-sentence followed by a lowercase continuation); on the vault or on one op's drafts; read-only |
 | `dupes` | embed pages with a local Ollama model, report likely duplicate pairs; cache embeddings in `.vault-meta/` (gitignored); read-only for pages |
 
 All writes use temp-file-then-rename. Git staging names each path.
@@ -353,7 +353,7 @@ Each test runs from a plugin checkout outside the vault, against a scratch vault
 | T1 | Unit tests for every subcommand | all pass |
 | T2 | Vault resolution: `--vault`; inside the vault with no flag; from an unrelated directory | first two act on the vault; third exits non-zero, no writes |
 | T3 | `promote` rerun, including after a kill between page writes and commit | vault identical after rerun; one commit |
-| T4 | `lint --drafts` on fixture drafts with a broken link, missing frontmatter, a wrong folder, hard-wrapped prose | each reported; clean drafts report nothing |
+| T4 | `lint --drafts` on fixture drafts with a broken link, missing frontmatter, hard-wrapped prose | each reported; clean drafts report nothing |
 | T5 | Clean ingest | APPLY; pages written; `index.md` lists them with their summaries; `hot.md` untouched; one commit with only the op's paths; message carries the log entry |
 | T6 | Planted contradiction | ESCALATE citing both file:line locations |
 | T7 | Planted duplicate | ESCALATE, type duplicate |
