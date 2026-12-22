@@ -12,20 +12,23 @@ Usage:
   wiki.py lookup --url https://example.com/article
   wiki.py lookup --source raw/articles/foo.md
   wiki.py lint [--drafts OP_ID]            dead links, orphans, frontmatter, hard wraps; exit 1 on findings
+  wiki.py promote OP_ID -m "ingest: Title" [--delete wiki/x.md] [--dry-run]
 """
 
 from __future__ import annotations
 
 import argparse
+import difflib
 import hashlib
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 MARKER = Path(".vault-meta") / "vault.json"
 DRAFTS_DIR = ".drafts"
-SPECIAL_PAGES = {"index.md", "hot.md", "log.md"}   # files directly in wiki/ that are not pages
+SPECIAL_PAGES = {"hot.md"}   # files directly in wiki/ that are not pages
 
 _FM_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*(?:\n|\Z)", re.DOTALL)
 
@@ -214,9 +217,10 @@ def link_index(vault: Path, extra: list[Path]) -> set[str]:
 def lint_page(rel: Path, text: str, known: set[str]) -> list[str]:
     findings = []
     fm = frontmatter(text)
-    if not fm:
+    is_page = not (rel.parent.name == "wiki" and rel.name in SPECIAL_PAGES)
+    if is_page and not fm:
         findings.append(f"{rel}:1: frontmatter: missing")
-    elif not fm.get("summary"):
+    elif is_page and not fm.get("summary"):
         findings.append(f"{rel}:1: frontmatter: no summary")
 
     previous = ""
@@ -238,7 +242,7 @@ def lint_page(rel: Path, text: str, known: set[str]) -> list[str]:
 
 
 def orphans(vault: Path) -> list[str]:
-    """Pages no other page links to; index.md, hot.md and log.md do not count as linkers."""
+    """Pages no other page links to; hot.md does not count as a linker."""
     all_pages = list(pages(vault))
     links = {p: {t.casefold() for t in link_targets(p.read_text(encoding="utf-8", errors="replace"))}
              for p in all_pages}
@@ -276,6 +280,134 @@ def cmd_lint(vault: Path, args: argparse.Namespace) -> None:
     print(f"{len(findings)} finding(s) in {len(targets)} page(s)")
     if findings:
         sys.exit(1)
+
+
+# ── promote ──────────────────────────────────────────────────────────────────
+
+def git_out(vault: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(vault), *args], capture_output=True, text=True)
+
+
+def page_keys(rel: Path) -> set[str]:
+    """Names a wikilink may use for the vault-relative page `rel`."""
+    keys = {rel.stem.casefold(), str(rel.with_suffix("")).casefold(), str(rel).casefold()}
+    if rel.parts[:1] == ("wiki",):
+        inner = rel.relative_to("wiki")
+        keys |= {str(inner.with_suffix("")).casefold(), str(inner).casefold()}
+    return keys
+
+
+def write_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def promote_problems(vault: Path, drafts: dict[Path, bytes], deletes: list[Path]) -> list[str]:
+    """Every reason not to promote; empty means safe. Nothing is written here."""
+    problems = []
+    for rel in list(drafts) + deletes:
+        if rel.is_absolute() or ".." in rel.parts:
+            problems.append(f"{rel}: path must stay inside the vault")
+    for rel in drafts:
+        if rel.parts[:1] not in (("wiki",), ("raw",)):
+            problems.append(f"{rel}: drafts may only target wiki/ or raw/")
+        target = vault / rel
+        if rel.parts[:1] == ("raw",) and target.is_file() and target.read_bytes() != drafts[rel]:
+            problems.append(f"{rel}: raw sources are immutable; it already exists with other content")
+    for rel in deletes:
+        if rel.parts[:1] != ("wiki",) or rel.suffix != ".md":
+            problems.append(f"{rel}: only wiki pages can be deleted")
+        if rel in drafts:
+            problems.append(f"{rel}: both drafted and deleted")
+
+    if git_out(vault, "rev-parse", "--is-inside-work-tree").returncode != 0:
+        problems.append("vault is not a git repository")
+        return problems
+    status = git_out(vault, "status", "--porcelain", "-z", "--", *map(str, list(drafts) + deletes)).stdout
+    for entry in filter(None, status.split("\0")):
+        rel = Path(entry[3:])
+        target = vault / rel
+        ours = (rel in drafts and target.is_file() and target.read_bytes() == drafts[rel]) or \
+               (rel in deletes and not target.exists())
+        if not ours:
+            problems.append(f"{rel}: has uncommitted changes; commit or discard them first")
+
+    # Drafts must lint clean against the vault as it will be after the promote.
+    deleted_keys = set().union(*(page_keys(r) for r in deletes)) if deletes else set()
+    known = link_index(vault, [vault / r for r in drafts]) - deleted_keys
+    for rel, data in drafts.items():
+        if rel.suffix == ".md" and rel.parts[:1] == ("wiki",):
+            problems += lint_page(rel, data.decode("utf-8", errors="replace"), known)
+
+    # No remaining page may link to a deleted one.
+    if deleted_keys:
+        hot = vault / "wiki" / "hot.md"
+        for page in [*pages(vault), *([hot] if hot.is_file() else [])]:
+            rel = page.relative_to(vault)
+            if rel in deletes or rel in drafts:
+                continue
+            for target in link_targets(page.read_text(encoding="utf-8", errors="replace")):
+                if target.casefold() in deleted_keys:
+                    problems.append(f"{rel}: still links to deleted page [[{target}]]")
+    return problems
+
+
+def cmd_promote(vault: Path, args: argparse.Namespace) -> None:
+    op_dir = vault / DRAFTS_DIR / args.op_id
+    if not op_dir.is_dir():
+        sys.exit(f"ERR: no operation at {op_dir.relative_to(vault)}")
+    root = op_dir / "pages"
+    drafts = {p.relative_to(root): p.read_bytes()
+              for p in sorted(root.rglob("*")) if p.is_file()} if root.is_dir() else {}
+    deletes = [Path(d) for d in args.delete]
+    if not args.message.strip():
+        sys.exit("ERR: -m must not be empty")
+
+    problems = promote_problems(vault, drafts, deletes)
+    if problems:
+        print("\n".join(problems))
+        sys.exit(f"ERR: not promoted; {len(problems)} problem(s)")
+
+    changed = {rel: data for rel, data in drafts.items()
+               if not ((vault / rel).is_file() and (vault / rel).read_bytes() == data)}
+    to_delete = [rel for rel in deletes if (vault / rel).exists()]
+
+    if args.dry_run:
+        for rel, data in changed.items():
+            old = (vault / rel).read_text(encoding="utf-8", errors="replace").splitlines(keepends=True) \
+                if (vault / rel).is_file() else []
+            sys.stdout.writelines(difflib.unified_diff(
+                old, data.decode("utf-8", errors="replace").splitlines(keepends=True),
+                fromfile=f"a/{rel}" if old else "/dev/null", tofile=f"b/{rel}"))
+        for rel in to_delete:
+            old = (vault / rel).read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+            sys.stdout.writelines(difflib.unified_diff(old, [], fromfile=f"a/{rel}", tofile="/dev/null"))
+        print(f"\nCommit message: {args.message}")
+        print(f"{len(changed)} to write, {len(drafts) - len(changed)} unchanged, {len(to_delete)} to delete")
+        return
+
+    for rel, data in changed.items():
+        write_atomic(vault / rel, data)
+    for rel in to_delete:
+        (vault / rel).unlink()
+
+    tracked = set(filter(None, git_out(vault, "ls-files", "-z", "--", *map(str, deletes)).stdout.split("\0"))) \
+        if deletes else set()
+    paths = [str(p) for p in drafts] + [str(p) for p in deletes if str(p) in tracked]
+    commit = "nothing to commit"
+    if paths:
+        git_out(vault, "add", "--", *[p for p in paths if (vault / p).exists()])
+        pending = git_out(vault, "status", "--porcelain", "--", *paths).stdout.strip()
+        if pending:
+            r = git_out(vault, "commit", "-q", "-m", args.message, "--", *paths)
+            if r.returncode != 0:
+                sys.exit(f"ERR: git commit failed; drafts kept, rerun after fixing:\n{r.stderr}")
+            commit = "commit " + git_out(vault, "rev-parse", "--short", "HEAD").stdout.strip()
+    shutil.rmtree(op_dir)
+    print(f"promoted {args.op_id}: {len(changed)} written, {len(drafts) - len(changed)} unchanged, "
+          f"{len(to_delete)} deleted, {commit}")
 
 
 # ── lookup ───────────────────────────────────────────────────────────────────
@@ -341,6 +473,14 @@ def main(argv: list[str] | None = None) -> None:
                         help="dead links, orphans, missing frontmatter or summary, hard wraps")
     sp.add_argument("--drafts", metavar="OP_ID", help="check one operation's draft pages instead")
     sp.set_defaults(func=cmd_lint)
+
+    sp = sub.add_parser("promote", parents=[common], help="apply an operation's drafts and commit")
+    sp.add_argument("op_id", help="folder name under .drafts/")
+    sp.add_argument("-m", "--message", required=True, help="commit message (the log entry)")
+    sp.add_argument("--delete", action="append", default=[], metavar="PATH",
+                    help="wiki page to delete (repeatable)")
+    sp.add_argument("--dry-run", action="store_true", help="print the diff and write nothing")
+    sp.set_defaults(func=cmd_promote)
 
     sp = sub.add_parser("lookup", parents=[common], help="has this source been ingested?")
     g = sp.add_mutually_exclusive_group(required=True)

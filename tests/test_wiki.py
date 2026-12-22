@@ -220,6 +220,147 @@ class TestLint(VaultTest):
         self.assertIn("no drafts at .drafts/nope/pages", r.stderr)
 
 
+class TestPromote(VaultTest):
+    NEW = "wiki/concepts/Retrieval Practice.md"
+    NEW_TEXT = PAGE_HEAD.format(title="Retrieval Practice") + "Testing yourself beats rereading. See [[Spaced Repetition]].\n"
+
+    def setUp(self) -> None:
+        super().setUp()
+        git(self.vault, "config", "user.name", "tester")
+        git(self.vault, "config", "user.email", "tester@example.com")
+
+    def draft(self, rel: str, text: str, op: str = "op1") -> None:
+        path = self.vault / ".drafts" / op / "pages" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def promote(self, *extra: str, op: str = "op1", msg: str = "ingest: Retrieval practice"):
+        return self.wiki("promote", op, "-m", msg, *extra)
+
+    def head(self) -> tuple[str, list[str]]:
+        show = subprocess.run(["git", "-C", str(self.vault), "show", "--name-only", "--format=%s", "HEAD"],
+                              capture_output=True, text=True).stdout.split("\n")
+        return show[0], [l for l in show[1:] if l]
+
+    def test_dry_run_writes_nothing(self) -> None:
+        self.draft(self.NEW, self.NEW_TEXT)
+        before = snapshot(self.vault)
+        r = self.promote("--dry-run")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(f"+++ b/{self.NEW}", r.stdout)
+        self.assertIn("+Testing yourself beats rereading.", r.stdout)
+        self.assertIn("Commit message: ingest: Retrieval practice", r.stdout)
+        self.assertEqual(snapshot(self.vault), before)
+
+    def test_promote_writes_commits_only_op_paths_and_clears_drafts(self) -> None:
+        (self.vault / "wiki" / "scratch-note.md").write_text("user's unrelated uncommitted edit\n")
+        self.draft(self.NEW, self.NEW_TEXT)
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("promoted op1: 1 written, 0 unchanged, 0 deleted, commit", r.stdout)
+        self.assertEqual((self.vault / self.NEW).read_text(), self.NEW_TEXT)
+        self.assertEqual(self.head(), ("ingest: Retrieval practice", [self.NEW]))
+        self.assertFalse((self.vault / ".drafts" / "op1").exists())
+        self.assertTrue((self.vault / "wiki" / "scratch-note.md").exists())
+
+    def test_lint_findings_block(self) -> None:
+        self.draft(self.NEW, self.NEW_TEXT + "Broken [[Nowhere]].\n")
+        before = snapshot(self.vault)
+        r = self.promote()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("dead link: [[Nowhere]]", r.stdout)
+        self.assertEqual(snapshot(self.vault), before)
+
+    def test_draft_outside_wiki_or_raw_refused(self) -> None:
+        self.draft("notes/x.md", self.NEW_TEXT)
+        r = self.promote()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("drafts may only target wiki/ or raw/", r.stdout)
+
+    def test_raw_is_immutable(self) -> None:
+        raw = "raw/articles/spaced-repetition-basics.md"
+        self.draft(raw, "different content\n")
+        r = self.promote()
+        self.assertIn("raw sources are immutable", r.stdout)
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_identical_raw_is_unchanged(self) -> None:
+        raw = "raw/articles/spaced-repetition-basics.md"
+        self.draft(raw, (self.vault / raw).read_text())
+        self.draft(self.NEW, self.NEW_TEXT)
+        r = self.promote()
+        self.assertIn("1 written, 1 unchanged", r.stdout)
+
+    def test_uncommitted_user_edit_refused(self) -> None:
+        page = self.vault / "wiki/concepts/Interleaving.md"
+        page.write_text(page.read_text() + "\nMy unsaved thought.\n")
+        self.draft("wiki/concepts/Interleaving.md", PAGE_HEAD.format(title="Interleaving") + "See [[Spaced Repetition]].\n")
+        r = self.promote()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("wiki/concepts/Interleaving.md: has uncommitted changes", r.stdout)
+        self.assertIn("My unsaved thought.", page.read_text())
+
+    def test_rerun_after_crash_before_commit(self) -> None:
+        self.draft(self.NEW, self.NEW_TEXT)
+        (self.vault / self.NEW).write_text(self.NEW_TEXT)       # promote wrote it, then died
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("0 written, 1 unchanged", r.stdout)
+        self.assertEqual(self.head(), ("ingest: Retrieval practice", [self.NEW]))
+
+    def test_rerun_after_commit_before_cleanup(self) -> None:
+        self.draft(self.NEW, self.NEW_TEXT)
+        self.promote()
+        self.draft(self.NEW, self.NEW_TEXT)                      # drafts survived a crash
+        r = self.promote()
+        self.assertIn("nothing to commit", r.stdout)
+        self.assertFalse((self.vault / ".drafts" / "op1").exists())
+
+    def test_delete_refused_while_linked(self) -> None:
+        (self.vault / ".drafts" / "op1").mkdir(parents=True)
+        r = self.promote("--delete", "wiki/concepts/Interleaving.md", msg="merge: Interleaving")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("wiki/concepts/Spaced Repetition.md: still links to deleted page [[Interleaving]]", r.stdout)
+        self.assertIn("wiki/hot.md: still links to deleted page [[Interleaving]]", r.stdout)
+        self.assertTrue((self.vault / "wiki/concepts/Interleaving.md").exists())
+
+    def test_merge_deletes_page_and_relinks(self) -> None:
+        sr = self.vault / "wiki/concepts/Spaced Repetition.md"
+        self.draft("wiki/concepts/Spaced Repetition.md",
+                   sr.read_text().replace("Pairs well with [[Interleaving]].", "Mix topics in a session too."))
+        hot = self.vault / "wiki/hot.md"
+        self.draft("wiki/hot.md", hot.read_text().replace(", [[Interleaving]]", ""))
+        r = self.promote("--delete", "wiki/concepts/Interleaving.md", msg="merge: Interleaving into Spaced Repetition")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("2 written, 0 unchanged, 1 deleted", r.stdout)
+        self.assertFalse((self.vault / "wiki/concepts/Interleaving.md").exists())
+        msg, files = self.head()
+        self.assertEqual(sorted(files), sorted(["wiki/concepts/Interleaving.md",
+                                                "wiki/concepts/Spaced Repetition.md", "wiki/hot.md"]))
+
+    def test_delete_only_wiki_pages(self) -> None:
+        (self.vault / ".drafts" / "op1").mkdir(parents=True)
+        r = self.promote("--delete", "raw/articles/spaced-repetition-basics.md", msg="x")
+        self.assertIn("only wiki pages can be deleted", r.stdout)
+
+    def test_missing_operation(self) -> None:
+        r = self.promote()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no operation at .drafts/op1", r.stderr)
+
+    def test_empty_message_refused(self) -> None:
+        self.draft(self.NEW, self.NEW_TEXT)
+        r = self.promote(msg="  ")
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_non_ascii_filename(self) -> None:
+        rel = "wiki/concepts/Café — Notes.md"
+        self.draft(rel, PAGE_HEAD.format(title="Café") + "See [[Spaced Repetition]].\n")
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.head()[1], ['"wiki/concepts/Caf\\303\\251 \\342\\200\\224 Notes.md"'])
+
+
 class TestLookup(VaultTest):
     PAGE = "wiki/sources/spaced-repetition-basics.md"
     RAW = "raw/articles/spaced-repetition-basics.md"
