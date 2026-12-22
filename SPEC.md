@@ -184,7 +184,7 @@ Known limit: it cannot see a contradiction or duplicate in a page it did not rea
 | --- | --- |
 | `init <dir>` | create a vault from `templates/vault/` in a new or empty directory; its own `git init` and first commit, even inside another repo |
 | `capture URL... --op ID [--dir raw/...]` | run pinned Defuddle per URL; write the page with `url`, `fetched`, `capture` frontmatter into `.drafts/ID/pages/raw/...` (never over an existing file); replace each inline `<svg>` with `[figure: ...]` built from its aria-label, title, desc and text labels (geometry dropped: on one real article 34k tokens became 9.8k), or `[figure: no text labels; values not captured]`; report `path \| N words`; pages under 200 characters fail. `WIKI_DEFUDDLE` overrides the command |
-| `peek [--n N]` | the last N commit subjects (default 10), the pages they touched, page count, unfinished `.drafts/` ops |
+| `peek [--n N]` | the last N commit subjects (default 10); the pages changed by wiki operations among them (commits starting `ingest:`, `save:`, `research:`, `lint:` or `merge:`; bulk maintenance commits are skipped); page count; unfinished `.drafts/` ops |
 | `find <words> [--limit N]` | pages whose title, aliases, tags or summary contain every word (a quoted phrase counts as its words), most title words first; when no page has every word, pages matching the most words, with a note |
 | `lookup --url U` or `--source P` | find the source page whose frontmatter records URL `U` or raw path `P`; report its `source_hash` and whether the raw file still matches |
 | `draft <op-id> <wiki path>...` | copy existing pages into the op's drafts, so updates are small Edits to the copy instead of a retyped page; the diff then shows only real changes |

@@ -127,17 +127,24 @@ def recent_operations(vault: Path, n: int) -> list[str]:
     return r.stdout.splitlines() if r.returncode == 0 else []
 
 
+OPERATION_RE = re.compile(r"(ingest|save|research|lint|merge): ")   # commit messages written by promote
+
+
 def recent_pages(vault: Path, n: int) -> list[str]:
-    """Existing wiki pages touched by the last n commits, most recent first, without wiki/ and .md."""
-    r = subprocess.run(["git", "-C", str(vault), "log", f"-n{n}", "--name-only", "--format=", "--", "wiki"],
+    """Existing wiki pages changed by wiki operations among the last n commits, most recent first.
+    Bulk maintenance commits (migrations, renames) are skipped: they are not what the user worked on."""
+    r = subprocess.run(["git", "-C", str(vault), "log", f"-n{n}", "--name-only", "--format=%x1e%s"],
                        capture_output=True, text=True)
     seen: list[str] = []
-    for line in r.stdout.splitlines() if r.returncode == 0 else []:
-        path = vault / line
-        if line.endswith(".md") and path.is_file():
-            short = str(Path(line).relative_to("wiki").with_suffix(""))
-            if short not in seen:
-                seen.append(short)
+    for record in r.stdout.split("\x1e")[1:] if r.returncode == 0 else []:
+        subject, *files = record.strip().splitlines()
+        if not OPERATION_RE.match(subject):
+            continue
+        for line in files:
+            if line.startswith("wiki/") and line.endswith(".md") and (vault / line).is_file():
+                short = str(Path(line).relative_to("wiki").with_suffix(""))
+                if short not in seen:
+                    seen.append(short)
     return seen
 
 

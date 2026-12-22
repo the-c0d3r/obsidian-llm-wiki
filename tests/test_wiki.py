@@ -87,6 +87,14 @@ class TestPeek(VaultTest):
         recent = self.wiki("peek").stdout.split("## Recently worked on")[1].strip().splitlines()[0]
         self.assertTrue(recent.startswith("concepts/Interleaving, "), recent)
 
+    def test_maintenance_commits_not_listed(self) -> None:
+        page = self.vault / "wiki/concepts/Interleaving.md"
+        page.write_text(page.read_text() + "\nMore.\n")
+        git(self.vault, "commit", "-qam", "migrate: bulk rename of fields")
+        out = self.wiki("peek", "--n", "1").stdout
+        self.assertIn("migrate: bulk rename", out)
+        self.assertNotIn("Recently worked on", out)
+
     def test_deleted_pages_not_listed(self) -> None:
         git(self.vault, "rm", "-q", "wiki/concepts/Interleaving.md")
         git(self.vault, "commit", "-qm", "merge: Interleaving")
