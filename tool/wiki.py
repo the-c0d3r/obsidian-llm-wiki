@@ -493,17 +493,22 @@ def cmd_promote(vault: Path, args: argparse.Namespace) -> None:
     to_delete = [rel for rel in deletes if (vault / rel).exists()]
 
     if args.dry_run:
+        # The diff goes to a file for the reviewer; Claude only needs the summary line.
+        lines: list[str] = []
         for rel, data in changed.items():
             old = (vault / rel).read_text(encoding="utf-8", errors="replace").splitlines(keepends=True) \
                 if (vault / rel).is_file() else []
-            sys.stdout.writelines(difflib.unified_diff(
+            lines += difflib.unified_diff(
                 old, data.decode("utf-8", errors="replace").splitlines(keepends=True),
-                fromfile=f"a/{rel}" if old else "/dev/null", tofile=f"b/{rel}"))
+                fromfile=f"a/{rel}" if old else "/dev/null", tofile=f"b/{rel}")
         for rel in to_delete:
             old = (vault / rel).read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
-            sys.stdout.writelines(difflib.unified_diff(old, [], fromfile=f"a/{rel}", tofile="/dev/null"))
-        print(f"\nCommit message: {args.message}")
-        print(f"{len(changed)} to write, {len(drafts) - len(changed)} unchanged, {len(to_delete)} to delete")
+            lines += difflib.unified_diff(old, [], fromfile=f"a/{rel}", tofile="/dev/null")
+        lines.append(f"\nCommit message: {args.message}\n")
+        diff_path = op_dir / "changes.diff"
+        write_atomic(diff_path, "".join(lines).encode("utf-8"))
+        print(f"{len(changed)} to write, {len(drafts) - len(changed)} unchanged, {len(to_delete)} to delete; "
+              f"diff in {diff_path.relative_to(vault)}")
         return
 
     for rel, data in changed.items():
@@ -698,7 +703,8 @@ def main(argv: list[str] | None = None) -> None:
     sp.add_argument("-m", "--message", required=True, help="commit message (the log entry)")
     sp.add_argument("--delete", action="append", default=[], metavar="PATH",
                     help="wiki page to delete (repeatable)")
-    sp.add_argument("--dry-run", action="store_true", help="print the diff and write nothing")
+    sp.add_argument("--dry-run", action="store_true",
+                    help="check everything, write the diff to .drafts/OP_ID/changes.diff, change nothing else")
     sp.set_defaults(func=cmd_promote)
 
     sp = sub.add_parser("dupes", parents=[common], help="likely duplicate pages, via a local Ollama")

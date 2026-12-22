@@ -2,15 +2,11 @@
 
 Every change to the vault goes through these steps. `W` below means `"${CLAUDE_PLUGIN_ROOT}/tool/wiki.py"`; run it from the vault root.
 
-## 1. Check
+## 1-2. Check and diff
 
-Run `W lint --drafts <op-id>`. Fix every finding in the drafts and run it again until it prints `0 finding(s)`.
+Run `W promote <op-id> -m "<type>: <title>" [--delete <path>]... --dry-run`. The message is the log entry: `<type>` is `ingest`, `save`, `research`, `lint` or `merge`; the title names what changed. Use the same message and `--delete` arguments in step 4.
 
-## 2. Diff
-
-Run `W promote <op-id> -m "<type>: <title>" [--delete <path>]... --dry-run > .drafts/<op-id>/changes.diff`. The message is the log entry: `<type>` is `ingest`, `save`, `research`, `lint` or `merge`; the title names what changed. Use the same message and `--delete` arguments in step 4.
-
-If the dry run refuses (uncommitted user edits, a raw file that would change, links to a deleted page), fix the cause or ask the user; do not work around it.
+The dry run lints the drafts and checks everything `promote` would; on success it writes `.drafts/<op-id>/changes.diff` and prints one summary line. You do not need to read the diff. If it refuses, it lists every problem: fix lint findings in the drafts and run it again; for uncommitted user edits, a raw file that would change, or links to a deleted page, fix the cause or ask the user. Do not work around it.
 
 ## 3. Review
 
@@ -20,9 +16,9 @@ Spawn the `wiki-reviewer` agent with: the op id, `.drafts/<op-id>/changes.diff`,
 
 Read `review:` in the vault's `CLAUDE.md` (default `on-escalation`).
 
-- APPLY, review `on-escalation`, and no `--delete`: run step 2's command without `--dry-run` and without the redirect.
+- APPLY, review `on-escalation`, and no `--delete`: run the step 1-2 command without `--dry-run`.
 - Otherwise (ESCALATE, review `always`, or any deletion): show the user the findings with their quotes, and a one-paragraph summary of the change (pages created, pages changed, pages deleted). Nothing is promoted until the user answers:
-  - approve: promote as in step 2 without `--dry-run`.
+  - approve: promote as in step 1-2 without `--dry-run`.
   - change something: edit the drafts, then start again at step 1.
   - discard: delete `.drafts/<op-id>/`.
 

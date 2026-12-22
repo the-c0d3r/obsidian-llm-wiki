@@ -82,7 +82,7 @@ flowchart TD
   R --> K{"already ingested,<br/>unchanged?"}
   K -- yes --> STOP(["stop"])
   K -- no --> D["2 DRAFT to .drafts/op-id/<br/>pages/: full text with summary:, vault-relative paths"]
-  D --> L["3 CHECK<br/>wiki.py lint --drafts op-id"]
+  D --> L["3 CHECK and DIFF<br/>wiki.py promote op-id -m msg --dry-run<br/>(lints drafts; writes changes.diff)"]
   L -- "mechanical issues" --> FIX["Claude fixes drafts"] --> L
   L -- clean --> RV["4 REVIEW<br/>wiki-reviewer, fresh context, read-only"]
   RV --> V{"verdict"}
@@ -188,7 +188,7 @@ Known limit: it cannot see a contradiction or duplicate in a page it did not rea
 | `find <words> [--limit N]` | pages whose title, aliases, tags or summary contain every word; title hits first |
 | `lookup --url U` or `--source P` | find the source page whose frontmatter records URL `U` or raw path `P`; report its `source_hash` and whether the raw file still matches |
 | `draft <op-id> <wiki path>...` | copy existing pages into the op's drafts, so updates are small Edits to the copy instead of a retyped page; the diff then shows only real changes |
-| `promote <op-id> -m MSG [--delete PATH]... [--dry-run]` | Refuses, before writing anything, on: lint findings in the drafts; a draft outside `wiki/` or `raw/`; a changed existing `raw/` file; a target with uncommitted edits by the user; a page still linking to a deleted one. `--dry-run`: unified diff of every change plus the message. Without it: write files (temp then rename), delete, commit only those paths, delete drafts. Fills `source_hash` in drafted `wiki/sources/` pages from the raw file their `source:` names. Rerun-safe |
+| `promote <op-id> -m MSG [--delete PATH]... [--dry-run]` | Refuses, before writing anything, on: lint findings in the drafts; a draft outside `wiki/` or `raw/`; a changed existing `raw/` file; a target with uncommitted edits by the user; a page still linking to a deleted one. `--dry-run`: runs every check, writes a unified diff of every change plus the message to `.drafts/<op-id>/changes.diff`, prints one summary line. Without it: write files (temp then rename), delete, commit only those paths, delete drafts. Fills `source_hash` in drafted `wiki/sources/` pages from the raw file their `source:` names. Rerun-safe |
 | `lint [--drafts op-id]` | dead links, orphans, missing frontmatter or `summary:`, hard wraps (a line ending mid-sentence followed by a lowercase continuation); on the vault or on one op's drafts; read-only |
 | `dupes [--threshold 0.88] [--model nomic-embed-text] [--ollama URL] [--top 30]` | embed every page except `wiki/sources/` and `type: meta` (title, summary, body; first 8,000 characters) with a local Ollama, in batches of 32; cache embeddings by content hash in `.vault-meta/dupes-cache.json` (gitignored); print `similarity \| page \| page`, highest first. Candidates for Claude to judge, not verdicts. Refuses non-local hosts with no override and never goes through a proxy. Read-only for pages. Default threshold from the author's 684-page vault: 355 non-source pairs at 0.80, 25 at 0.88; a concept page and its own source page always score high, hence the source exclusion |
 
@@ -219,7 +219,8 @@ Not carried over: the per-edit auto-commit (replaced by one commit per `promote`
 
 - Start from `peek`; search with `find`, not by listing folders.
 - Read at most 5 related pages per source unless the user raises it.
-- Mechanical problems are found by `lint --drafts`, not by a model.
+- Mechanical problems are found by the `promote --dry-run` lint, not by a model.
+- The full diff goes to a file for the reviewer; the main session sees one summary line.
 - The reviewer gets the dry-run diff and named pages, not the vault.
 - Figures are measured: T11 records raw token counts before and after.
 
@@ -320,11 +321,11 @@ vault/
 | P1 CLI | `init`, `peek`, `find`, `lookup`, `capture`, `promote`, `lint`, ported from the 1.6.0 scripts; unit tests | T1 to T4 pass from a checkout outside the vault |
 | P2 Gate and skills | `wiki-reviewer`; the six skills; hook; `dupes` | T5 to T10 pass |
 | P3 Repo split and privacy | new repo from the 7.1 file list, one initial commit; synthetic fixtures; templates; README; LICENSE keeps the upstream MIT notice and adds the new copyright; README credits claude-obsidian and Karpathy | T12 clean |
-| P4 CI and release | GitHub Actions: unit tests, `claude plugin validate .`, privacy scan; tag `v2.0.0`; CHANGELOG | CI green on the tag; T13 passes |
+| P4 CI and release | GitHub Actions: unit tests, `claude plugin validate .`, privacy scan; tag `v1.0.0`; CHANGELOG | CI green on the tag; T13 passes |
 | P5 Dogfood | one-off conversion of the author's vault (tracked privately, outside this repo); install the released plugin; delete plugin files from the vault repo; first real ingest through the gate | T11 measured; T14 passes |
 | P6 Updates | section 9 | one patch release shipped |
 
-Version starts at 2.0.0: the rename and D7, D8, D11, D12, D16 to D18 break the 1.6.0 install and layout.
+Version starts at 1.0.0: the plugin has a new name, repo and install path, so no one upgrades into it from the 1.6.0 fork.
 
 ## 9. Update process
 
@@ -378,5 +379,5 @@ T6 to T9 call a model and run manually or nightly, not on every CI push. `tests/
 ## 11. Open questions
 
 - Is `sonnet` good enough as reviewer, or does contradiction detection need a stronger model? T6 and T7 decide.
-- Should the canvas tools become a public optional add-on after v2.0.0?
+- Should the canvas tools become a public optional add-on after v1.0.0?
 - Final public name (D2 is provisional).

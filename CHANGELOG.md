@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (2.0.0)
+## Unreleased (1.0.0)
 
 Rewrite of the claude-obsidian 1.6.0 fork around a review gate and a single CLI. See SPEC.md.
 

@@ -256,15 +256,26 @@ class TestPromote(VaultTest):
                               capture_output=True, text=True).stdout.split("\n")
         return show[0], [l for l in show[1:] if l]
 
-    def test_dry_run_writes_nothing(self) -> None:
+    def test_dry_run_writes_only_the_diff_file(self) -> None:
         self.draft(self.NEW, self.NEW_TEXT)
         before = snapshot(self.vault)
         r = self.promote("--dry-run")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn(f"+++ b/{self.NEW}", r.stdout)
-        self.assertIn("+Testing yourself beats rereading.", r.stdout)
-        self.assertIn("Commit message: ingest: Retrieval practice", r.stdout)
-        self.assertEqual(snapshot(self.vault), before)
+        self.assertEqual(r.stdout.strip(), "1 to write, 0 unchanged, 0 to delete; diff in .drafts/op1/changes.diff")
+        diff = (self.vault / ".drafts/op1/changes.diff").read_text()
+        self.assertIn(f"+++ b/{self.NEW}", diff)
+        self.assertIn("+Testing yourself beats rereading.", diff)
+        self.assertIn("Commit message: ingest: Retrieval practice", diff)
+        after = snapshot(self.vault)
+        del after[".drafts/op1/changes.diff"]
+        self.assertEqual(after, before)
+
+    def test_dry_run_reports_lint_findings_without_diff(self) -> None:
+        self.draft(self.NEW, self.NEW_TEXT + "Broken [[Nowhere]].\n")
+        r = self.promote("--dry-run")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("dead link: [[Nowhere]]", r.stdout)
+        self.assertFalse((self.vault / ".drafts/op1/changes.diff").exists())
 
     def test_promote_writes_commits_only_op_paths_and_clears_drafts(self) -> None:
         (self.vault / "wiki" / "scratch-note.md").write_text("user's unrelated uncommitted edit\n")
@@ -367,8 +378,8 @@ class TestPromote(VaultTest):
         self.wiki("draft", "op1", rel)                       # a second call keeps the edit
         self.assertIn("Edited.", copy.read_text())
         r = self.promote("--dry-run")
-        self.assertIn("+Edited.", r.stdout)
         self.assertIn("1 to write, 0 unchanged", r.stdout)
+        self.assertIn("+Edited.", (self.vault / ".drafts/op1/changes.diff").read_text())
 
     def test_draft_refuses_non_pages(self) -> None:
         for bad in ["raw/articles/spaced-repetition-basics.md", "wiki/concepts/Nope.md", "../x.md"]:

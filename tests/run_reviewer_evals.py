@@ -3,9 +3,9 @@
 Reviewer evaluations (SPEC tests T6 to T8 plus a clean case). Calls a real model
 through `claude -p`, so it is not part of `python3 -m unittest`.
 
-Each case copies the fixture vault, adds the case's drafts, lints them, writes
-the promote dry-run diff, asks Claude to run the wiki-reviewer agent on it, and
-checks the verdict and the finding type.
+Each case copies the fixture vault, adds the case's drafts, runs the promote
+dry run (which lints them and writes the diff), asks Claude to run the
+wiki-reviewer agent on it, and checks the verdict and the finding type.
 
 Usage:
   tests/run_reviewer_evals.py                 all cases
@@ -41,13 +41,9 @@ def prepare(name: str, case: dict, root: Path) -> tuple[Path, str]:
                                                   "commit", "-qm", "fixture"]):
         sh("git", *args, cwd=vault)
     shutil.copytree(CASES / name / "pages", vault / ".drafts" / name / "pages")
-    lint = sh(sys.executable, str(CLI), "lint", "--drafts", name, cwd=vault)
-    if lint.returncode != 0:
-        sys.exit(f"{name}: drafts do not lint clean:\n{lint.stdout}")
     diff = sh(sys.executable, str(CLI), "promote", name, "-m", case["message"], "--dry-run", cwd=vault)
     if diff.returncode != 0:
         sys.exit(f"{name}: dry run refused:\n{diff.stdout}{diff.stderr}")
-    (vault / ".drafts" / name / "changes.diff").write_text(diff.stdout)
     drafted = vault / ".drafts" / name / "pages"
     sources = ", ".join(f".drafts/{name}/pages/{s}" if (drafted / s).exists() else s
                         for s in case["sources"]) or "none (content from a conversation)"
