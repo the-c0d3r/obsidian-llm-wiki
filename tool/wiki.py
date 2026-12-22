@@ -732,7 +732,9 @@ def cmd_lookup(vault: Path, args: argparse.Namespace) -> None:
             value = value.rstrip("/")
         if not value or value != needle:
             continue
-        result = f"ingested:{fm.get('created', 'unknown')}:{page.relative_to(vault)}"
+        created = fm.get("creation_date") or fm.get("created")       # `created` in older vaults
+        day = created[:10] if isinstance(created, str) and created else "unknown"
+        result = f"ingested:{day}:{page.relative_to(vault)}"
         if key == "source":
             raw = vault / args.source
             if not raw.is_file():

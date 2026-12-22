@@ -742,6 +742,12 @@ class TestLookup(VaultTest):
         out = self.wiki("lookup", "--url", "https://example.com/spaced-repetition-basics").stdout
         self.assertEqual(out.strip(), f"ingested:2026-01-10:{self.PAGE}")
 
+    def test_legacy_created_field(self) -> None:
+        page = self.vault / self.PAGE
+        page.write_text(page.read_text().replace("creation_date: 2026-01-10 09:30", "created: 2026-01-09"))
+        out = self.wiki("lookup", "--url", "https://example.com/spaced-repetition-basics").stdout
+        self.assertEqual(out.strip(), f"ingested:2026-01-09:{self.PAGE}")
+
     def test_unrecorded_source_is_new(self) -> None:
         out = self.wiki("lookup", "--source", "raw/articles/other.md").stdout
         self.assertEqual(out.strip(), "new")
