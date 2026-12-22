@@ -95,6 +95,26 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def git_out(vault: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(vault), *args], capture_output=True, text=True)
+
+
+def page_keys(rel: Path) -> set[str]:
+    """Names a wikilink may use for the vault-relative page `rel`."""
+    keys = {rel.stem.casefold(), str(rel.with_suffix("")).casefold(), str(rel).casefold()}
+    if rel.parts[:1] == ("wiki",):
+        inner = rel.relative_to("wiki")
+        keys |= {str(inner.with_suffix("")).casefold(), str(inner).casefold()}
+    return keys
+
+
+def write_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
 # ── peek ─────────────────────────────────────────────────────────────────────
 
 def recent_operations(vault: Path, n: int) -> list[str]:
@@ -253,9 +273,7 @@ def orphans(vault: Path) -> list[str]:
              for p in all_pages}
     found = []
     for page in all_pages:
-        keys = {page.stem.casefold(),
-                str(page.relative_to(vault / "wiki").with_suffix("")).casefold(),
-                str(page.relative_to(vault).with_suffix("")).casefold()}
+        keys = page_keys(page.relative_to(vault))
         if not any(keys & targets for other, targets in links.items() if other != page):
             found.append(f"{page.relative_to(vault)}:1: orphan: no page links here")
     return found
@@ -363,26 +381,6 @@ def cmd_capture(vault: Path, args: argparse.Namespace) -> None:
 
 
 # ── promote ──────────────────────────────────────────────────────────────────
-
-def git_out(vault: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(vault), *args], capture_output=True, text=True)
-
-
-def page_keys(rel: Path) -> set[str]:
-    """Names a wikilink may use for the vault-relative page `rel`."""
-    keys = {rel.stem.casefold(), str(rel.with_suffix("")).casefold(), str(rel).casefold()}
-    if rel.parts[:1] == ("wiki",):
-        inner = rel.relative_to("wiki")
-        keys |= {str(inner.with_suffix("")).casefold(), str(inner).casefold()}
-    return keys
-
-
-def write_atomic(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_bytes(data)
-    tmp.replace(path)
-
 
 def promote_problems(vault: Path, drafts: dict[Path, bytes], deletes: list[Path]) -> list[str]:
     """Every reason not to promote; empty means safe. Nothing is written here."""
