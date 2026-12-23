@@ -14,9 +14,25 @@
 
 </div>
 
-Give Claude Code a URL, a file or a question. It captures the source in full, writes or updates wiki pages, and a second agent reviews the change before anything reaches your vault. Clean changes are committed to git; anything doubtful comes back to you with the evidence quoted. It follows Andrej Karpathy's LLM wiki pattern: immutable sources, an LLM-written wiki, plain Markdown you own.
+Give Claude Code a URL, a file or a question. It captures the source in full, writes or updates wiki pages, and a second agent reviews the change before anything reaches your vault. Clean changes are committed to git; anything doubtful comes back to you with the evidence quoted.
 
 Status: pre-release (1.0.0-dev). Design: [SPEC.md](SPEC.md).
+
+## What is an LLM wiki?
+
+An LLM wiki is a knowledge base that a language model writes and keeps up to date for you. Andrej Karpathy described the pattern in his [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) gist (April 2026): "a pattern for building personal knowledge bases using LLMs."
+
+The usual way to use an LLM with your documents is retrieval (RAG): the model searches them each time you ask, and in Karpathy's words, "the LLM is rediscovering knowledge from scratch on every question." An LLM wiki does that work once. As each source arrives, the model writes what it says into linked pages, so the knowledge builds up and stays current.
+
+The pattern has three layers:
+
+| Layer | What it is | Here |
+| --- | --- | --- |
+| Raw sources | The documents you collect; the model reads them but never changes them | `raw/` |
+| The wiki | Markdown pages the model writes and maintains: summaries, concepts, entities, links | `wiki/` |
+| The schema | Instructions telling the model how the wiki is organised | the plugin's skills |
+
+You work with it through three operations: **ingest** a source, **query** the wiki, and **lint** it to keep it healthy. This plugin implements all three, adds `save` and `research`, and puts a review step in front of every write.
 
 ## What it looks like
 
@@ -137,4 +153,4 @@ claude plugin validate .
 
 ## Credits
 
-Forked from [claude-obsidian](https://github.com/AgriciDaniel/claude-obsidian) 1.6.0 by AgriciDaniel (MIT). Based on Andrej Karpathy's LLM wiki pattern. Web pages are captured with [Defuddle](https://github.com/kepano/defuddle).
+Forked from [claude-obsidian](https://github.com/AgriciDaniel/claude-obsidian) 1.6.0 by AgriciDaniel (MIT). Based on Andrej Karpathy's [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) pattern. Web pages are captured with [Defuddle](https://github.com/kepano/defuddle).
