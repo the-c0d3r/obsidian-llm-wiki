@@ -70,7 +70,7 @@ flowchart LR
 - **You see every change before it lands.** Drafts go to `.drafts/`; a reviewer agent checks them for contradictions, duplicates, unsupported claims, content removal and prompt injection in fetched pages; a hook blocks Claude from editing `wiki/` directly.
 - **Sources are kept in full.** Web pages are captured with Defuddle, not summarised by a model, so the reviewer checks claims against the real text, and so can you.
 - **Plain files, no lock-in.** Markdown, YAML frontmatter and git. Obsidian is the recommended viewer; the index is an Obsidian Base, so nothing has to be regenerated.
-- **Light on tokens.** A small CLI does the bookkeeping (lookups, diffs, dates, commits), so the model spends its tokens on content. In a measured comparison it used about a third fewer output tokens than the plugin it was forked from, and small edits get a shorter review.
+- **Light on tokens.** A small CLI does the bookkeeping (lookups, diffs, dates, commits), so the model spends its tokens on content. In a measured comparison it used about a third fewer output tokens than claude-obsidian 1.6.0, and small edits get a shorter review.
 
 ## Quick start
 
