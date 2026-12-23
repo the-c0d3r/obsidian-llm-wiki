@@ -1,8 +1,44 @@
 # obsidian-llm-wiki
 
-A Claude Code plugin that keeps an LLM wiki (Andrej Karpathy's pattern: immutable sources, an LLM-written wiki, a schema) in a folder of Markdown files under git. A reviewer agent checks every proposed change and asks you only when it finds a conflict. Obsidian is the recommended viewer, not a requirement.
+Let Claude build and maintain your knowledge base, without letting it write to your notes unchecked.
 
-Status: in development, not yet released. Design: [SPEC.md](SPEC.md).
+Give Claude Code a URL, a file or a question. It captures the source in full, writes or updates wiki pages, and a second agent reviews the change before anything reaches your vault. Clean changes are committed to git; anything doubtful comes back to you with the evidence quoted. It follows Andrej Karpathy's LLM wiki pattern: immutable sources, an LLM-written wiki, plain Markdown you own.
+
+Status: pre-release (1.0.0-dev). Design: [SPEC.md](SPEC.md).
+
+## What it looks like
+
+From a real `research` run, shortened:
+
+```
+> research WiFi positioning systems: how they work and who operates them
+
+Captured 8 pages. Drafted a research page and 8 source pages.
+
+Reviewer: ESCALATE
+1. unsupported  (KrebsOnSecurity source page)
+   Draft:   "Brian Krebs, 2024-05-21"
+   Source:  no byline; the capture shows only "2024/05" in the URL and "Update, May 22"
+
+Options: fix it, then promote / approve as is / discard.
+```
+
+Nothing is written until you answer. Every change that goes through is one git commit, so `git log` is the wiki's history and any operation can be reverted.
+
+## Why use it
+
+- **You see every change before it lands.** Drafts go to `.drafts/`; a reviewer agent checks them for contradictions, duplicates, unsupported claims, content removal and prompt injection in fetched pages; a hook blocks Claude from editing `wiki/` directly.
+- **Sources are kept in full.** Web pages are captured with Defuddle, not summarised by a model, so the reviewer checks claims against the real text, and so can you.
+- **Plain files, no lock-in.** Markdown, YAML frontmatter and git. Obsidian is the recommended viewer; the index is an Obsidian Base, so nothing has to be regenerated.
+- **Light on tokens.** A small CLI does the bookkeeping (lookups, diffs, dates, commits), so the model spends its tokens on content. In a measured comparison it used about a third fewer output tokens than the plugin it was forked from, and small edits get a shorter review.
+
+## Quick start
+
+```
+/plugin install obsidian-llm-wiki --marketplace the-c0d3r/obsidian-llm-wiki
+```
+
+Then run `claude` in an empty folder and say "set up a wiki here". Add your first source with `ingest <url>`.
 
 ## Requirements
 
