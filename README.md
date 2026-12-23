@@ -1,6 +1,18 @@
+<div align="center">
+
 # obsidian-llm-wiki
 
-Let Claude build and maintain your knowledge base, without letting it write to your notes unchecked.
+**Let Claude build and maintain your knowledge base, without letting it write to your notes unchecked.**
+
+[![CI](https://github.com/the-c0d3r/obsidian-llm-wiki/actions/workflows/ci.yml/badge.svg)](https://github.com/the-c0d3r/obsidian-llm-wiki/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)
+![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757?logo=anthropic&logoColor=white)
+![Obsidian](https://img.shields.io/badge/Obsidian-ready-7C3AED?logo=obsidian&logoColor=white)
+
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Design](SPEC.md)
+
+</div>
 
 Give Claude Code a URL, a file or a question. It captures the source in full, writes or updates wiki pages, and a second agent reviews the change before anything reaches your vault. Clean changes are committed to git; anything doubtful comes back to you with the evidence quoted. It follows Andrej Karpathy's LLM wiki pattern: immutable sources, an LLM-written wiki, plain Markdown you own.
 
@@ -24,6 +36,18 @@ Options: fix it, then promote / approve as is / discard.
 ```
 
 Nothing is written until you answer. Every change that goes through is one git commit, so `git log` is the wiki's history and any operation can be reverted.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A([ingest / save / research]) --> B[drafts in .drafts/]
+  B --> C{wiki.py check<br/>lint + dry run}
+  C --> D{reviewer agent}
+  D -- APPLY --> E[promote:<br/>one git commit]
+  D -- ESCALATE --> F([you decide:<br/>fix, approve, discard])
+  F --> E
+```
 
 ## Why use it
 
