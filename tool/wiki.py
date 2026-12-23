@@ -446,12 +446,16 @@ def cmd_capture(vault: Path, args: argparse.Namespace) -> None:
     failed = 0
     for url in args.urls:
         try:
-            r = subprocess.run([*command, "parse", url, "--md"], capture_output=True, text=True, timeout=180)
+            r = subprocess.run([*command, "parse", url, "--json", "--md"], capture_output=True, text=True, timeout=180)
         except (OSError, subprocess.TimeoutExpired) as e:
             print(f"FAILED {url}: {e}")
             failed += 1
             continue
-        content = strip_svgs(r.stdout).strip()
+        try:
+            page = json.loads(r.stdout) if r.returncode == 0 else {}
+        except ValueError:
+            page = {}
+        content = strip_svgs(str(page.get("content") or "")).strip()
         if r.returncode != 0 or len(content) < MIN_CAPTURE_CHARS:
             reason = r.stderr.strip().splitlines()[-1] if r.returncode != 0 and r.stderr.strip() \
                 else f"only {len(content)} characters (paywall or script-only page?)"
@@ -460,7 +464,15 @@ def cmd_capture(vault: Path, args: argparse.Namespace) -> None:
             continue
         rel = unique_path(vault, root, folder / f"{url_slug(url)}-{today}.md")
         tool = "defuddle (WIKI_DEFUDDLE)" if "WIKI_DEFUDDLE" in os.environ else DEFUDDLE.split()[-1]
-        text = f'---\nurl: "{url}"\nfetched: {today}\ncapture: {tool}\n---\n\n{content}\n'
+        # Defuddle moves the title, byline and date out of the body; keep them in the frontmatter.
+        meta = [f'url: "{url}"']
+        meta += [f"{key}: {json.dumps(page[key].strip(), ensure_ascii=False)}"
+                 for key in ("title", "author") if isinstance(page.get(key), str) and page[key].strip()]
+        published = str(page.get("published") or "")[:10]
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", published):
+            meta.append(f"published: {published}")
+        meta += [f"fetched: {today}", f"capture: {tool}"]
+        text = "---\n" + "\n".join(meta) + f"\n---\n\n{content}\n"
         write_atomic(root / rel, text.encode("utf-8"))
         print(f"{(root / rel).relative_to(vault)} | {len(content.split())} words")
     if failed:
@@ -497,6 +509,9 @@ def promote_problems(vault: Path, drafts: dict[Path, bytes], deletes: list[Path]
     if git_out(vault, "rev-parse", "--is-inside-work-tree").returncode != 0:
         problems.append("vault is not a git repository")
         return problems, warnings
+    if git_out(vault, "rev-parse", "--verify", "-q", "HEAD").returncode != 0:
+        problems.append("vault has no commits; tell the user and ask them to commit its current state first")
+        return problems, warnings
     status = git_out(vault, "status", "--porcelain", "-z", "--", *map(str, list(drafts) + deletes)).stdout
     for entry in filter(None, status.split("\0")):
         rel = Path(entry[3:])
@@ -505,7 +520,7 @@ def promote_problems(vault: Path, drafts: dict[Path, bytes], deletes: list[Path]
                 and without_modified(target.read_bytes()) == without_modified(drafts[rel])) or \
                (rel in deletes and not target.exists())
         if not ours:
-            problems.append(f"{rel}: has uncommitted changes; commit or discard them first")
+            problems.append(f"{rel}: has uncommitted changes not made by this op; ask the user to commit them")
 
     # Drafts must lint clean against the vault as it will be after the promote.
     deleted_keys = set().union(*(page_keys(r) for r in deletes)) if deletes else set()

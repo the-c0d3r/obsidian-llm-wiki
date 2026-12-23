@@ -428,6 +428,15 @@ class TestPromote(VaultTest):
         self.assertIn("wiki/concepts/Interleaving.md: has uncommitted changes", r.stdout)
         self.assertIn("My unsaved thought.", page.read_text())
 
+    def test_vault_without_commits_named_once(self) -> None:
+        shutil.rmtree(self.vault / ".git")                       # history wiped, files kept
+        git(self.vault, "init", "-q")
+        self.draft("wiki/concepts/Interleaving.md", PAGE_HEAD.format(title="Interleaving") + "See [[Spaced Repetition]].\n")
+        r = self.promote()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("vault has no commits", r.stdout)
+        self.assertNotIn("uncommitted changes", r.stdout)
+
     def test_rerun_after_crash_before_commit(self) -> None:
         self.draft(self.NEW, self.NEW_TEXT)
         stamped = self.NEW_TEXT.replace("\n---\n", "\ncreation_date: 2026-01-01 09:00\nmodified_date: 2026-01-01 09:00\n---\n", 1)
@@ -504,19 +513,24 @@ class TestPromote(VaultTest):
         self.assertFalse((self.vault / rel).exists())
 
 
-FAKE_DEFUDDLE = """import sys
+FAKE_DEFUDDLE = """import json, sys
 url = sys.argv[2]
+assert sys.argv[3:] == ["--json", "--md"], sys.argv
 if "fail" in url:
     sys.exit("fetch error: 403")
+page = {"title": "", "author": "", "published": "", "site": "example"}
 if "short" in url:
-    print("Subscribe to read.")
+    page["content"] = "Subscribe to read."
 elif "chart" in url:
     labels = '<title>Reward by model</title><text x="1">Opus 0.77</text><text x="2">Haiku 0.43</text>' if "bare" not in url else ''
     geometry = '<path d="' + 'M 1 2 L 3 4 ' * 400 + '"/>'
-    print("# Article\\n\\n" + "Full article text. " * 60 + '\\n\\n<svg viewBox="0 0 9 9" aria-label="Bar chart of reward">'
-          + labels + geometry + '</svg>\\n\\nAfter the chart.')
+    page["content"] = ("# Article\\n\\n" + "Full article text. " * 60 + '\\n\\n<svg viewBox="0 0 9 9" aria-label="Bar chart of reward">'
+                       + labels + geometry + '</svg>\\n\\nAfter the chart.')
 else:
-    print("# Article\\n\\n" + "Full article text. " * 60)
+    page["content"] = "# Article\\n\\n" + "Full article text. " * 60
+if "essay" in url:
+    page.update(title='The "Bitter" Lesson', author="Rich Sutton", published="2019-03-13T00:00:00+00:00")
+print(json.dumps(page))
 """
 
 
@@ -540,6 +554,12 @@ class TestCapture(VaultTest):
         text = (self.vault / rel).read_text()
         self.assertTrue(text.startswith(f'---\nurl: "https://example.com/posts/My-Great_Post.html"\nfetched: {self.today}\n'))
         self.assertIn("Full article text.", text)
+
+    def test_title_author_and_date_kept_in_frontmatter(self) -> None:
+        self.capture("https://a.example/essay.html", "--op", "op1")
+        text = (self.vault / f".drafts/op1/pages/raw/articles/essay-{self.today}.md").read_text()
+        self.assertTrue(text.startswith('---\nurl: "https://a.example/essay.html"\ntitle: "The \\"Bitter\\" Lesson"\n'
+                                        f'author: "Rich Sutton"\npublished: 2019-03-13\nfetched: {self.today}\n'), text)
 
     def test_several_urls_and_research_dir(self) -> None:
         r = self.capture("https://a.example/x", "https://b.example/x", "--op", "op1", "--dir", "raw/research/topic")

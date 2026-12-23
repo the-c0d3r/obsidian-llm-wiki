@@ -11,5 +11,5 @@ Rewrite of the claude-obsidian 1.6.0 fork around a review gate and a single CLI.
 - Skills: `wiki`, `ingest`, `save`, `query`, `lint`, `autoresearch`; shared gate in `skills/wiki/gate.md`.
 - Index is an Obsidian Base (`wiki/index.base`); no generated or hand-kept index files.
 - History is git; `peek` shows recent operations at session start.
-- Web pages are captured in full with Defuddle (pinned), with inline SVGs reduced to their text labels; WebFetch is not used for content.
+- Web pages are captured in full with Defuddle (pinned), with inline SVGs reduced to their text labels and the page's title, author and published date kept in the capture's frontmatter; WebFetch is not used for content.
 - Removed from 1.6.0: `log.md`, `hot.md`, `index.md`, page addresses, the manifest, per-folder `_index.md`, log folding, multi-host adapters, bundled Obsidian syntax skills.

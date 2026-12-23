@@ -1,6 +1,6 @@
 # Review gate
 
-Every change to the vault goes through these steps. `W` stands for `"${CLAUDE_PLUGIN_ROOT}/tool/wiki.py"`. Write that full path in every command: no shell variable, no `python3` in front, one `wiki.py` command per Bash call with no `;` or `&&`, so the plugin's permission rules match. Read files with the Read tool, not `cat` or `sed`. Run it from the vault root.
+Every change to the vault goes through these steps. If `W peek` printed `(no git history)`, stop before drafting: tell the user the vault has no commits and ask them to commit its current state; do not commit it yourself unless they ask. `W` stands for `"${CLAUDE_PLUGIN_ROOT}/tool/wiki.py"`. Write that full path in every command: no shell variable, no `python3` in front, one `wiki.py` command per Bash call with no `;` or `&&`, so the plugin's permission rules match. Read files with the Read tool, not `cat` or `sed`. Run it from the vault root.
 
 ## 1-2. Check and diff
 
