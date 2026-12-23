@@ -42,8 +42,7 @@ Then run `claude` in an empty folder and say "set up a wiki here". Add your firs
 
 ## Requirements
 
-- Claude Code
-- Python 3.10 or newer (standard library only)
+- Python 3.9 or newer, standard library only (the `python3` that ships with macOS is enough)
 - git
 - Node, for capturing web pages in full with Defuddle
 - Obsidian with the core Bases plugin, to browse the index (optional)
