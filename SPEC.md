@@ -24,12 +24,12 @@ A Claude Code plugin that maintains an LLM wiki (Karpathy pattern: immutable sou
 
 | # | Decision | Basis |
 | --- | --- | --- |
-| D1 | Own fork of claude-obsidian 1.6.0, not upstream v3. | v3 requires full-file replacement of index, log and hot cache on every save and ingest; its review shows paths, not content. Rehearsal record: `v3-migration-plan.md`. |
+| D1 | Own plugin, written from scratch with claude-obsidian 1.6.0 as the starting design, not upstream v3. | v3 requires full-file replacement of index, log and hot cache on every save and ingest; its review shows paths, not content. Rehearsal record: `v3-migration-plan.md`. |
 | D2 | Name `obsidian-llm-wiki`, marketplace `obsidian-llm-wiki-marketplace`, repo `the-c0d3r/obsidian-llm-wiki`. | Chosen 2026-12-22, "for now". |
 | D3 | Pages are reviewed. There is no bookkeeping file to maintain: the index is an Obsidian Base (D16), history is git (D4), recent context is computed from git (D18). | Every generated or appended file was a place to drift and a reason for code. |
 | D4 | One git commit per operation; the commit message is the log entry. `wiki/log.md` is frozen and no longer appended. | Claude never reads the log; git already records every operation. The log was the largest file (144 KB). |
 | D5 | The public plugin repo and the private vault repo are separate. The plugin repo starts with fresh history. | The current repo's history contains personal vault content and must never be published. |
-| D6 | No bundled Obsidian syntax skills; kepano's `obsidian-skills` plugin is listed as an optional companion. | The fork's copies differ from kepano's 1.2.4 by 81 to 641 diff lines and duplicate a maintained plugin. |
+| D6 | No bundled Obsidian syntax skills; kepano's `obsidian-skills` plugin is listed as an optional companion. | 1.6.0's copies differ from kepano's 1.2.4 by 81 to 641 diff lines and duplicate a maintained plugin. |
 | D7 | The vault is resolved from `--vault`, else the current directory (must contain `.vault-meta/vault.json`), in one place in the CLI. | Installed plugins live in `~/.claude/plugins/cache/...`; the 1.6.0 scripts located the vault from their own path. |
 | D8 | One CLI, `tool/wiki.py`, replaces the 14 scripts and 4 `bin/` scripts of 1.6.0. | One place for vault resolution and tests; one language. |
 | D9 | Skills: `wiki`, `ingest`, `save`, `query`, `lint`, `autoresearch`. Agent: `wiki-reviewer`. | The four goals plus web research, which the author uses most (28 research runs in the log). |
@@ -276,7 +276,7 @@ obsidian-llm-wiki/
 ├── tool/
 │   └── wiki.py
 ├── CHANGELOG.md
-├── LICENSE                       MIT: upstream notice + new copyright
+├── LICENSE                       MIT
 ├── README.md                     install, usage, requirements, credits
 └── SPEC.md
 ```
@@ -314,14 +314,14 @@ vault/
 
 | Phase | Work | Exit criteria |
 | --- | --- | --- |
-| P1 CLI | `init`, `peek`, `find`, `lookup`, `capture`, `promote`, `lint`, ported from the 1.6.0 scripts; unit tests | T1 to T4 pass from a checkout outside the vault |
+| P1 CLI | `init`, `peek`, `find`, `lookup`, `capture`, `promote`, `lint`, reimplementing what the 1.6.0 scripts did; unit tests | T1 to T4 pass from a checkout outside the vault |
 | P2 Gate and skills | `wiki-reviewer`; the six skills; hook; `dupes` | T5 to T10 pass |
-| P3 Repo split and privacy | new repo from the 7.1 file list, one initial commit; synthetic fixtures; templates; README; LICENSE keeps the upstream MIT notice and adds the new copyright; README credits claude-obsidian and Karpathy | T12 clean |
+| P3 Repo split and privacy | new repo from the 7.1 file list, one initial commit; synthetic fixtures; templates; README; MIT LICENSE; README credits claude-obsidian as inspiration and Karpathy's gist | T12 clean |
 | P4 CI and release | GitHub Actions: unit tests, `claude plugin validate .`, privacy scan; tag `v1.0.0`; CHANGELOG | CI green on the tag; T13 passes |
 | P5 Dogfood | one-off conversion of the author's vault (tracked privately, outside this repo); install the released plugin; delete plugin files from the vault repo; first real ingest through the gate | T11 measured; T14 passes |
 | P6 Updates | section 9 | one patch release shipped |
 
-Version starts at 1.0.0: the plugin has a new name, repo and install path, so no one upgrades into it from the 1.6.0 fork.
+Version starts at 1.0.0: the plugin has a new name, repo and install path, so no one upgrades into it from claude-obsidian 1.6.0.
 
 ## 9. Update process
 

@@ -153,4 +153,4 @@ claude plugin validate .
 
 ## Credits
 
-Forked from [claude-obsidian](https://github.com/AgriciDaniel/claude-obsidian) 1.6.0 by AgriciDaniel (MIT). Based on Andrej Karpathy's [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) pattern. Web pages are captured with [Defuddle](https://github.com/kepano/defuddle).
+Inspired by [claude-obsidian](https://github.com/AgriciDaniel/claude-obsidian) by AgriciDaniel, which this project started as a replacement for. Based on Andrej Karpathy's [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) pattern. Web pages are captured with [Defuddle](https://github.com/kepano/defuddle).

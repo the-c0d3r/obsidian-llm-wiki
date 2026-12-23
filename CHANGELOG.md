@@ -2,7 +2,7 @@
 
 ## Unreleased (1.0.0)
 
-Rewrite of the claude-obsidian 1.6.0 fork around a review gate and a single CLI. See SPEC.md.
+A rewrite inspired by claude-obsidian 1.6.0, built around a review gate and a single CLI; no code is shared. See SPEC.md.
 
 - `tool/wiki.py`: `init`, `guard`, `peek`, `find`, `lookup`, `capture`, `draft`, `check`, `promote`, `lint`, `dupes`.
 - Every change is drafted in `.drafts/`, linted, reviewed by the `wiki-reviewer` agent and committed by `promote`, one commit per operation. A hook blocks direct Write and Edit calls on `wiki/` and `raw/`.
