@@ -606,11 +606,11 @@ class TestCapture(VaultTest):
         raw_rel = f"raw/articles/x-{self.today}.md"
         page = self.vault / ".drafts/op1/pages/wiki/sources/x.md"
         page.parent.mkdir(parents=True)
-        page.write_text(f'---\ntitle: "x"\nsummary: "s"\nsource: {raw_rel}\n---\n\nSee [[Spaced Repetition]].\n')
+        page.write_text(f'---\ntitle: "x"\nsummary: "s"\nsource: "[[{raw_rel}]]"\n---\n\nSee [[Spaced Repetition]].\n')
         r = self.wiki("promote", "op1", "-m", "ingest: x")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         expected = hashlib.sha256((self.vault / raw_rel).read_bytes()).hexdigest()
-        self.assertIn(f"source: {raw_rel}\nsource_hash: {expected}\n", (self.vault / "wiki/sources/x.md").read_text())
+        self.assertIn(f'source: "[[{raw_rel}]]"\nsource_hash: {expected}\n', (self.vault / "wiki/sources/x.md").read_text())
         self.assertEqual(self.wiki("lookup", "--source", raw_rel).stdout.strip(),
                          f"ingested:{self.today}:wiki/sources/x.md:unchanged")
 
@@ -813,6 +813,12 @@ class TestLookup(VaultTest):
         self.assertEqual(out.strip(), "new")
 
     def test_source_unchanged(self) -> None:
+        out = self.wiki("lookup", "--source", self.RAW).stdout
+        self.assertEqual(out.strip(), f"ingested:2026-01-10:{self.PAGE}:unchanged")
+
+    def test_source_as_plain_path(self) -> None:
+        page = self.vault / self.PAGE
+        page.write_text(page.read_text().replace(f'source: "[[{self.RAW}]]"', f"source: {self.RAW}"))
         out = self.wiki("lookup", "--source", self.RAW).stdout
         self.assertEqual(out.strip(), f"ingested:2026-01-10:{self.PAGE}:unchanged")
 

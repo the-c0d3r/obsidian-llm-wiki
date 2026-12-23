@@ -27,7 +27,7 @@ Pick an op id. Run `W capture <url> --op <op-id>`. It saves the full page into t
 
 ## 4. Draft
 
-- One source page, `wiki/sources/<slug>.md`: frontmatter `title`, `summary`, `url` (web sources), `source: <raw path>`, `tags` (`promote` adds the dates); copy `author` and `published` from the capture's frontmatter when it has them, and never guess either. Body: what the source argues, its key claims (each traceable to the source), and links to the concept pages.
+- One source page, `wiki/sources/<slug>.md`: frontmatter `title`, `summary`, `url` (web sources), `source: "[[<raw path>]]"`, `tags` (`promote` adds the dates); copy `author` and `published` from the capture's frontmatter when it has them, and never guess either. Body: what the source argues, its key claims (each traceable to the source), and links to the concept pages.
 - New concept or entity pages only for ideas that will be linked from more than this one source or that the user cares about; otherwise keep the idea on the source page.
 - Updates to existing pages: `W draft <op-id> <path>`, then Edit the copy to add what this source contributes, with a link to the source page.
 - Write only what the source supports. Mark your own synthesis as such.

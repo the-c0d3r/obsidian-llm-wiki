@@ -83,6 +83,14 @@ def unquote(value: str) -> str:
     return value.strip().strip('"').strip("'")
 
 
+def link_path(value: object) -> str:
+    """A frontmatter path written as a link or plain: `raw/x.md` from `[[raw/x.md]]` or `raw/x.md`."""
+    if not isinstance(value, str):
+        return ""
+    m = re.fullmatch(r"\[\[([^|\]]+)(\|[^\]]*)?\]\]", value.strip())
+    return (m.group(1) if m else value).strip()
+
+
 def body(text: str) -> str:
     """Text after the frontmatter block."""
     m = _FM_RE.match(text)
@@ -565,8 +573,8 @@ def fill_source_hash(rel: Path, data: bytes, vault: Path, drafts: dict[Path, byt
     if rel.parts[:2] != ("wiki", "sources") or rel.suffix != ".md":
         return data
     text = data.decode("utf-8", errors="replace")
-    source = frontmatter(text).get("source")
-    if not isinstance(source, str) or not source:
+    source = link_path(frontmatter(text).get("source"))
+    if not source:
         return data
     raw = drafts.get(Path(source)) or ((vault / source).read_bytes() if (vault / source).is_file() else None)
     if raw is None:
@@ -807,8 +815,7 @@ def cmd_lookup(vault: Path, args: argparse.Namespace) -> None:
         value = fm.get(key, "")
         if not isinstance(value, str):
             continue
-        if key == "url":
-            value = value.rstrip("/")
+        value = value.rstrip("/") if key == "url" else link_path(value)
         if not value or value != needle:
             continue
         created = fm.get("creation_date") or fm.get("created")       # `created` in older vaults
