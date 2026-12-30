@@ -16,7 +16,11 @@
 
 Give Claude Code a URL, a file or a question. It captures the source in full, writes or updates wiki pages, and a second agent reviews the change before anything reaches your vault. Clean changes are committed to git; anything doubtful comes back to you with the evidence quoted.
 
-Status: pre-release (1.0.0-dev). Design: [SPEC.md](SPEC.md).
+
+![](assets/readme/llm-wiki.png)
+
+
+Status: pre-release. Design: [SPEC.md](SPEC.md).
 
 ## What is an LLM wiki?
 
@@ -55,15 +59,7 @@ Nothing is written until you answer. Every change that goes through is one git c
 
 ## How it works
 
-```mermaid
-flowchart LR
-  A([ingest / save / research]) --> B[drafts in .drafts/]
-  B --> C{wiki.py check<br/>lint + dry run}
-  C --> D{reviewer agent}
-  D -- APPLY --> E[promote:<br/>one git commit]
-  D -- ESCALATE --> F([you decide:<br/>fix, approve, discard])
-  F --> E
-```
+![Workflow Overview](assets/readme/workflow.png)
 
 ## Why use it
 
