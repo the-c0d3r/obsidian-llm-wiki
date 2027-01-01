@@ -1,6 +1,6 @@
 {
   "name": "obsidian-llm-wiki",
-  "version": "1.0.0-dev",
+  "version": "0.1.0",
   "description": "LLM wiki for Claude Code: ingest sources into a Markdown wiki, with a reviewer agent that checks every change before it is written.",
   "author": {
     "name": "the-c0d3r",

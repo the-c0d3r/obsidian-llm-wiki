@@ -317,11 +317,11 @@ vault/
 | P1 CLI | `init`, `peek`, `find`, `lookup`, `capture`, `promote`, `lint`, reimplementing what the 1.6.0 scripts did; unit tests | T1 to T4 pass from a checkout outside the vault |
 | P2 Gate and skills | `wiki-reviewer`; the six skills; hook; `dupes` | T5 to T10 pass |
 | P3 Repo split and privacy | new repo from the 7.1 file list, one initial commit; synthetic fixtures; templates; README; MIT LICENSE; README credits claude-obsidian as inspiration and Karpathy's gist | T12 clean |
-| P4 CI and release | GitHub Actions: unit tests, `claude plugin validate .`, privacy scan; tag `v1.0.0`; CHANGELOG | CI green on the tag; T13 passes |
+| P4 CI and release | GitHub Actions: unit tests, `claude plugin validate .`, privacy scan; tag `v0.1.0`; CHANGELOG | CI green on the tag; T13 passes |
 | P5 Dogfood | one-off conversion of the author's vault (tracked privately, outside this repo); install the released plugin; delete plugin files from the vault repo; first real ingest through the gate | T11 measured; T14 passes |
 | P6 Updates | section 9 | one patch release shipped |
 
-Version starts at 1.0.0: the plugin has a new name, repo and install path, so no one upgrades into it from claude-obsidian 1.6.0.
+Version starts at 0.1.0: the plugin is pre-release. 1.0.0 is for when it is ready.
 
 ## 9. Update process
 
@@ -375,5 +375,5 @@ T6 to T9 call a model and run manually or nightly, not on every CI push. `tests/
 ## 11. Open questions
 
 - Is `sonnet` good enough as reviewer, or does contradiction detection need a stronger model? T6 and T7 decide.
-- Should the canvas tools become a public optional add-on after v1.0.0?
+- Should the canvas tools become a public optional add-on after the first release?
 - Final public name (D2 is provisional).

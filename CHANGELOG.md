@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (1.0.0)
+## 0.1.0
 
 A rewrite inspired by claude-obsidian 1.6.0, built around a review gate and a single CLI; no code is shared. See SPEC.md.
 
