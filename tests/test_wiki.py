@@ -354,6 +354,20 @@ class TestPromote(VaultTest):
         self.assertFalse((self.vault / ".drafts" / "op1").exists())
         self.assertTrue((self.vault / "wiki" / "scratch-note.md").exists())
 
+    def test_promote_reports_new_changed_and_deleted_pages(self) -> None:
+        sr = self.vault / "wiki/concepts/Spaced Repetition.md"
+        self.draft("wiki/concepts/Spaced Repetition.md",
+                   sr.read_text().replace("Pairs well with [[Interleaving]].", "Mix topics in a session too."))
+        self.draft(self.NEW, self.NEW_TEXT)
+        r = self.promote("--delete", "wiki/concepts/Interleaving.md")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, rf"new +{re.escape(self.NEW)}  \+\d+")
+        self.assertIn("changed  wiki/concepts/Spaced Repetition.md  +1 -1", r.stdout)
+        self.assertRegex(r.stdout, r"\n +\+Review at increasing intervals\..*Mix topics in a session too\.")
+        self.assertNotIn("modified_date", r.stdout)
+        self.assertIn("deleted  wiki/concepts/Interleaving.md", r.stdout)
+        self.assertIn(f"obsidian://open?vault={self.vault.name}&file=wiki%2Fconcepts%2FSpaced%20Repetition.md", r.stdout)
+
     def test_new_page_gets_creation_and_modified_date(self) -> None:
         self.draft(self.NEW, self.NEW_TEXT)
         self.promote()

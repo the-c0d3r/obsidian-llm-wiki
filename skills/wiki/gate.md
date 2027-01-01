@@ -23,7 +23,7 @@ Spawn the `wiki-reviewer` agent with: the user's request in one or two sentences
 
 ## 5. Report
 
-One line: what was promoted and the commit hash `promote` printed. If a step failed, say which and leave the drafts in place; `W peek` lists unfinished operations and a rerun of `promote` is safe.
+Give the user the report `promote` printed as it is: the summary line with the commit hash, then each page as new, changed or deleted, with its changed lines and Obsidian link. Add nothing to it. If a step failed, say which and leave the drafts in place; `W peek` lists unfinished operations and a rerun of `promote` is safe.
 
 ## Drafting rules (all skills)
 

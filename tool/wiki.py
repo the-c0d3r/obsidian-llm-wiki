@@ -632,6 +632,29 @@ def keep_creation_date(rel: Path, data: bytes, vault: Path) -> bytes:
     return set_field(data, "creation_date", created) if isinstance(created, str) and created else data
 
 
+REPORT_LINES = 6        # changed lines shown per page in the promote report
+
+
+def report_entry(vault: Path, rel: Path, old: bytes | None, new: bytes) -> list[str]:
+    """Report lines for one written page: new or changed, line counts, the changed lines, an Obsidian link."""
+    text = without_modified(new).decode("utf-8", errors="replace").splitlines()
+    if old is None:
+        out = [f"  new      {rel}  +{len(text)}"]
+    else:
+        diff = list(difflib.unified_diff(
+            without_modified(old).decode("utf-8", errors="replace").splitlines(), text, lineterm="", n=0))[2:]
+        diff = [l for l in diff if l[0] in "+-"]
+        added = sum(l[0] == "+" for l in diff)
+        out = [f"  changed  {rel}  +{added} -{len(diff) - added}"]
+        out += [f"             {l[:100]}" for l in diff[:REPORT_LINES]]
+        if len(diff) > REPORT_LINES:
+            out.append(f"             ... {len(diff) - REPORT_LINES} more")
+    if rel.suffix == ".md":
+        out.append("             obsidian://open?vault=%s&file=%s"
+                   % (urllib.parse.quote(vault.name, safe=""), urllib.parse.quote(str(rel), safe="")))
+    return out
+
+
 def cmd_promote(vault: Path, args: argparse.Namespace) -> None:
     op_dir = vault / DRAFTS_DIR / args.op_id
     if not op_dir.is_dir():
@@ -682,6 +705,12 @@ def cmd_promote(vault: Path, args: argparse.Namespace) -> None:
               f"diff in {diff_path.relative_to(vault)}")
         return
 
+    report: list[str] = []
+    for rel, data in changed.items():
+        old = (vault / rel).read_bytes() if (vault / rel).is_file() else None
+        report += report_entry(vault, rel, old, data)
+    report += [f"  deleted  {rel}" for rel in to_delete]
+
     for rel, data in changed.items():
         write_atomic(vault / rel, data)
     for rel in to_delete:
@@ -702,6 +731,7 @@ def cmd_promote(vault: Path, args: argparse.Namespace) -> None:
     shutil.rmtree(op_dir)
     print(f"promoted {args.op_id}: {len(changed)} written, {len(drafts) - len(changed)} unchanged, "
           f"{len(to_delete)} deleted, {commit}")
+    print("\n".join(report))
 
 
 # ── dupes ────────────────────────────────────────────────────────────────────
