@@ -20,7 +20,7 @@ Give Claude Code a URL, a file or a question. It captures the source in full, wr
 ![](assets/readme/llm-wiki.png)
 
 
-Status: pre-release. Design: [SPEC.md](SPEC.md).
+Version 0.1.0. Design: [SPEC.md](SPEC.md).
 
 ## What is an LLM wiki?
 

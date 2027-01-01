@@ -321,7 +321,7 @@ vault/
 | P5 Dogfood | one-off conversion of the author's vault (tracked privately, outside this repo); install the released plugin; delete plugin files from the vault repo; first real ingest through the gate | T11 measured; T14 passes |
 | P6 Updates | section 9 | one patch release shipped |
 
-Version starts at 0.1.0: the plugin is pre-release. 1.0.0 is for when it is ready.
+Version starts at 0.1.0. 1.0.0 is for when the plugin is ready.
 
 ## 9. Update process
 
@@ -375,5 +375,5 @@ T6 to T9 call a model and run manually or nightly, not on every CI push. `tests/
 ## 11. Open questions
 
 - Is `sonnet` good enough as reviewer, or does contradiction detection need a stronger model? T6 and T7 decide.
-- Should the canvas tools become a public optional add-on after the first release?
+- Should the canvas tools become a public optional add-on?
 - Final public name (D2 is provisional).
